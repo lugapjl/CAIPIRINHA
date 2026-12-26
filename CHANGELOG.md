@@ -1,5 +1,6 @@
 # Changelog
 
+## 1.0.3 - VIdra 1.0.3
 ## 1.0.2 - Linux package, Quit Game and smoother shadows
 
 - **Quit Game in the pause menu**, under **Settings → Game**. It is off by default and an optional download: the launcher asks first, then fetches [NativeQuit](https://github.com/0xAuro/NativeQuit) by 0xAuro and the mod loader [VISE](https://github.com/letilav0/VISE) by letilav0 from their own release pages and checks both files. It saves, then closes the game. Windows only.
