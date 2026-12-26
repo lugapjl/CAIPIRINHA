@@ -3,7 +3,7 @@
 VIdra is a personal launcher rebrand built on Vodka Continued. It gives the launcher a graphite and silver identity while keeping the existing VODKA runtime, settings, and update channel. The runtime is based on Vodka Continued **1.0.2**, which continues the original VODKA project. It is aimed mainly at graphics cards with 12 GB of video memory: lower and honest memory use, fewer freezes and a correct picture. It also takes in all or part of 73 open pull requests for the original.
 
 > [!IMPORTANT]
-> **Tested on one PC only**, with an RTX 4070 SUPER. Other graphics cards, Linux and most settings were checked by automated tests and by reading the code only. Back up your saves before you try it, and see [Good to know](#good-to-know).
+> The upstream results below are from one RTX 4070 SUPER PC. The local VIdra baseline is from one Ryzen 5 5500 / RTX 2060 12 GB PC. Neither result predicts performance on other hardware. Back up your saves before you try it, and see [Good to know](#good-to-know).
 
 **[VIdra downloads](https://github.com/luisgabriel-eng/VIdra/releases)** · **[VIdra issue tracker](https://github.com/luisgabriel-eng/VIdra/issues)** · **[Guide to settings, HDR, mods and Linux](docs/vodka-guide.md)**
 
@@ -26,6 +26,17 @@ Upstream Vodka Continued 1.0.0 on RTX 4070 SUPER (12 GB, driver 621.47), Ryzen 9
 | **Whole track** | **42.2** | **29.8** |
 
 Each figure is the median of three runs after a warm-up. The three averages for the whole track were 42.3, 42.2 and 42.0 FPS. The 1% low is 1000 divided by the mean of the slowest 1% of frame times in milliseconds. In 22 minutes of measured flight, 26 frames took longer than 50 ms and 2 longer than 100 ms, most of them in Fast Drive. This is one PC. It is not a comparison with the original.
+
+### Local VIdra baseline: Ryzen 5 5500 and RTX 2060 12 GB
+
+These are the user's VIdra 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at 1920×1080 on Series S with the Atlantic Coast route. Each mode has one warm-up and three measured runs. Frame generation was off. The game reported DLSS Balanced or Ultra Performance; other game settings were held to the captured profile. These are baseline results from before the next code changes, not a measurement of a performance improvement.
+
+| DLSS mode | Average FPS | Average frame time p50 | Average p95 | Average p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Balanced | 24.24 | 40.99 ms | 52.56 ms | 59.67 ms |
+| Ultra Performance | 25.10 | 39.61 ms | 50.70 ms | 57.37 ms |
+
+Ultra Performance was about 3.5% faster in these runs. That small change suggests that reducing pixel workload alone did not remove the limit, but the captures did not include GPU utilization, so they cannot establish whether the GPU is a bottleneck. The process tree averaged about 1,040–1,055% CPU (roughly 10.4–10.6 logical CPUs at 100% each), while whole-system CPU averaged about 94–95%. System physical RAM peaked around 16.5–16.7 GB of 17.1 GB; the game's working set peaked around 9.5–10 GiB. Runtime-observed VRAM peaked around 4.7–4.9 GB, with no reported memory pressure. The benchmark's `resources.json` VRAM field was zero and is invalid for this capture; it is excluded here. These aggregate counters show host pressure, but do not identify a hot thread or allocation. See [CPU diagnosis](docs/development/performance.md#diagnose-cpu-use-by-thread) before attributing the result to a specific code path.
 
 ## What is different from the original
 
@@ -263,7 +274,7 @@ Details are in the [guide](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/
 
 ## Project and license
 
-VIdra is a personal launcher customization of Vodka Continued, which continues VODKA by skuza. The VIdra changes in this checkout are limited to launcher branding and documentation. The runtime, game integration and update channel remain based on Vodka Continued 1.0.2. VIdra is not an official VODKA release, and the original project does not support this customization.
+VIdra is a personal fork of Vodka Continued, which continues VODKA by skuza. This checkout includes launcher branding, overlay styling and benchmark diagnostics; its runtime and game integration are based on Vodka Continued 1.0.2. VIdra is not an official VODKA release, and the original project does not support this customization.
 
 The licence is **GPL-3.0-or-later**, as for the original. See [LICENSE](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/branch/main/LICENSE). The licence texts of bundled libraries are in the `licenses` folder of the package.
 
