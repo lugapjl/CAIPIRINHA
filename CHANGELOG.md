@@ -1,5 +1,6 @@
 # Changelog
 
+## 1.0.4 - Overlay visual refresh and safer denoiser patch validation.
 ## 1.0.3 - VIdra 1.0.3
 ## 1.0.2 - Linux package, Quit Game and smoother shadows
 
