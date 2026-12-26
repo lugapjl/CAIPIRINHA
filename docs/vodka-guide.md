@@ -12,8 +12,8 @@ VODKA (by **skuza**) is a high-performance standalone Windows x64 fork of `larp`
 
 ## Support
 
-- Problems and questions: [issues on GTA Hub](https://git.gtahub.st/ClemEsBot1/vodka-continued/issues)
-- Code and releases: [GTA Hub](https://git.gtahub.st/ClemEsBot1/vodka-continued)
+- Problems and questions: [VIdra issues](https://github.com/luisgabriel-eng/VIdra/issues)
+- Code and releases: [VIdra on GitHub](https://github.com/luisgabriel-eng/VIdra)
 
 ## Requirements
 
@@ -28,7 +28,7 @@ VODKA (by **skuza**) is a high-performance standalone Windows x64 fork of `larp`
 
 For a per-user Windows installation, download `Vodka-Continued-Setup.exe` and `SHA256SUMS.txt` from the same release. Compare the installer hash using `Get-FileHash -Algorithm SHA256 .\Vodka-Continued-Setup.exe` before running it. Choose a dedicated VODKA folder.
 
-For a portable installation, download `vodka-continued-win64.zip` and `SHA256SUMS.txt` from the same release. Compare the listed hash with the output of `Get-FileHash -Algorithm SHA256 .\vodka-continued-win64.zip`, then extract the ZIP to a writable folder outside your game directory.
+For a portable installation, download `VIdra-win64.zip` and `SHA256SUMS.txt` from the same release. Compare the listed hash with the output of `Get-FileHash -Algorithm SHA256 .\VIdra-win64.zip`, then extract the ZIP to a writable folder outside your game directory.
 
 To keep launcher settings beside the executable, create an empty file named `vodka-portable.txt` next to `vodka-continued-launcher.exe` before first launch. Existing saves and settings stay where they are.
 

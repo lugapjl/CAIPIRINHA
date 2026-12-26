@@ -923,7 +923,7 @@ function requiredMessages() {
     "Disabled in Windows settings. The current state could not be checked.",
     "Check pending. Recheck when the installation is no longer in use.",
     "The driver's shader heap is raised for vodka-continued.exe (fewer 0x887A0005 device resets).",
-    "Missing shader-replace folder next to vodka-continued.exe. Extract the full vodka-continued-win64.zip archive (including shader-replace) into one folder.",
+    "Missing shader-replace folder next to vodka-continued.exe. Extract the full VIdra-win64.zip archive (including shader-replace) into one folder.",
     "Downloading official archive",
     "Verifying archive files",
     "Installing verified files",
@@ -940,7 +940,7 @@ function requiredMessages() {
     "This drive does not exist",
     "Select a mods folder",
     "Select a shader replacement folder",
-    "Release is missing vodka-continued-win64.zip",
+    "Release is missing VIdra-win64.zip",
     "Release is missing SHA256SUMS.txt — cannot verify update integrity",
     "AMD shader compiler crashed (0xC0000005). Update your Radeon driver. If it happens again, share launcher.log.",
     "Crash (0xC0000005 in AMD shader compiler): Update your AMD Radeon driver, try Series S, and share launcher.log if the crash repeats.",
@@ -1429,7 +1429,7 @@ test('launcher errors and status messages are shown in Simplified Chinese', asyn
     'Mip bias must be a finite number',
     'Missing file name',
     'Release is missing SHA256SUMS.txt — cannot verify update integrity',
-    'Release is missing vodka-continued-win64.zip',
+    'Release is missing VIdra-win64.zip',
     'Starting vodka-continued.exe',
     'Stop VODKA before installing an update',
     'The Windows folder could not be located',
@@ -1625,7 +1625,7 @@ test('Play: the missing shader-replace launch error is localized and keeps its p
   assert.ok(literal, 'The launch environment no longer sends this message')
   const path = 'F:\\Games (SSD)\\VODKA\\shader-replace'
   const message = literal.replace('{}', path)
-  const key = 'Missing shader-replace folder next to vodka-continued.exe. Extract the full vodka-continued-win64.zip archive (including shader-replace) into one folder.'
+  const key = 'Missing shader-replace folder next to vodka-continued.exe. Extract the full VIdra-win64.zip archive (including shader-replace) into one folder.'
   await setLanguage('en', null)
   assert.equal(backendText(message), message)
   for (const code of languages) {
@@ -1648,7 +1648,7 @@ test('Play: the first shader scan line is not shown as raw tool output', async (
 test('Updater: a failed download is not shown as a download in progress', async () => {
   // main.rs formats the context chain as "outer: cause" in its IPC reply.
   const contexts = [...read('../src-tauri/src/updater.rs').matchAll(/\.context\("(Downloading [^"]+)"\)/g)].map(match => match[1])
-  assert.ok(contexts.includes('Downloading SHA256SUMS.txt') && contexts.includes('Downloading vodka-continued-win64.zip'))
+  assert.ok(contexts.includes('Downloading SHA256SUMS.txt') && contexts.includes('Downloading VIdra-win64.zip'))
   const cause = 'error sending request for url (https://example.invalid/file)'
   for (const code of languages) {
     await setLanguage(code, null)

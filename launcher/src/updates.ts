@@ -34,8 +34,8 @@ function releaseSummary(info: UpdateInfo): string {
 
 function updateMenu(): string {
   return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"
-      aria-label="${tx('VODKA version')}"></button>
-    <div class="action-menu" popover id="update-menu" role="group" aria-label="${tx('VODKA update')}">
+      aria-label="${tx('VIdra version')}"></button>
+    <div class="action-menu" popover id="update-menu" role="group" aria-label="${tx('VIdra update')}">
       <p>${tx('Installed v{0}', state.boot.appVersion)}</p>
       ${state.boot.platform?.updateMode === 'manual' ? `
       ${state.boot.platform.archive.endsWith('.tar.gz') ? `<p>${tx('Download {0} and extract it into a new folder.', state.boot.platform.archive)}</p>` : ''}
@@ -202,7 +202,7 @@ function showUpdate(): void {
   dialog.innerHTML = `
     <h2 id="version-title">${tx('VIdra {0} is available', info.latestVersion)}${esc(size)}</h2>
     <p>${tx('Installed v{0}', info.currentVersion)}</p>
-    <p>${tx('VODKA will verify the download against the SHA-256 checksum from {0}.', info.source ?? 'git.gtahub.st')}</p>
+    <p>${tx('VIdra will verify the download against the SHA-256 checksum from {0}.', info.source ?? 'github.com')}</p>
     <div class="release-notes" tabindex="0" dir="auto">${esc(info.notes.trim() || info.releaseName)}</div>
     <p>${tx('Your settings, saves and shader cache are kept.')}</p>
     <div class="version-actions">
@@ -297,7 +297,7 @@ async function showPreviousVersions(): Promise<void> {
       const version = picker.value
       if (!versions.some(v => v.latestVersion === version)) return
       title.textContent = t('Install VIdra v{0}?', version)
-      status.textContent = t('This replaces VODKA and its launcher. Your game and saves stay in place. Older versions may ignore newer settings.')
+      status.textContent = t('This replaces VIdra and its launcher. Your game and saves stay in place. Older versions may ignore newer settings.')
       closeDropdown(dialog)
       picker.parentElement!.hidden = true
       next.textContent = t('Install and restart')
@@ -322,7 +322,7 @@ async function installUpdate(version?: string): Promise<void> {
     return
   }
   if (isBusyProcess()) {
-    setNotice(t('Stop VODKA before installing an update.'), true)
+    setNotice(t('Stop VIdra before installing an update.'), true)
     return
   }
   if (state.runtimeBusy) {

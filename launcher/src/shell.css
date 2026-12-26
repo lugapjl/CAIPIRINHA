@@ -22,11 +22,11 @@
 :root {
   --font-sans: Outfit, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: Outfit, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --r: 14px;
-  --r-in: 10px;
+  --r: 5px;
+  --r-in: 3px;
   --radius-xs: var(--r-in);
   --radius-sm: var(--r);
-  --radius-md: 18px;
+  --radius-md: 6px;
   --rail-width: 212px;
   --titlebar-height: 32px;
   --footer-height: 72px;
@@ -1093,7 +1093,7 @@ html[dir="rtl"] .select-native[data-option="resolution"]:has(option:checked:not(
   height: 38px;
   padding-inline: 14px;
   border: 0;
-  border-radius: 19px;
+  border-radius: 5px;
   background: var(--raise);
   font-size: 13.5px;
   font-weight: 600;

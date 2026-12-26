@@ -37,17 +37,12 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
     Some(std::str::from_utf8(stamp).ok()?.trim_end_matches(';').to_owned())
 }
 
-const RELEASE_HOST: &str = "git.gtahub.st";
-// This fork's own releases. The original's would replace its fixes.
-const RELEASE_API: &str = "https://git.gtahub.st/api/v1/repos/ClemEsBot1/vodka-continued/releases";
-const RELEASE_PAGE: &str = "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases";
-/// Where attachments are served. Those uploaded before the repository was
-/// renamed keep the path with its old name.
-const MIRROR_FILES: [&str; 2] = [
-    "https://lucia.st/git/ClemEsBot1/vodka-continued/",
-    "https://lucia.st/git/ClemEsBot1/vodka/",
-];
-pub const ASSET_NAME: &str = "vodka-continued-win64.zip";
+const RELEASE_API_HOST: &str = "api.github.com";
+const RELEASE_HOST: &str = "github.com";
+const RELEASE_API: &str = "https://api.github.com/repos/luisgabriel-eng/VIdra/releases";
+const RELEASE_PAGE: &str = "https://github.com/luisgabriel-eng/VIdra/releases";
+const RELEASE_ASSET_HOST: &str = "release-assets.githubusercontent.com";
+pub const ASSET_NAME: &str = "VIdra-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -231,42 +226,47 @@ fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
 }
 
 fn allowed_update_url(url: &str) -> bool {
-    Url::parse(url).is_ok_and(|url| is_release_host(&url))
+    Url::parse(url).is_ok_and(|url| {
+        is_github_asset_url(&url)
+    })
 }
 
-fn is_release_host(url: &Url) -> bool {
+fn secure_host(url: &Url, host: &str) -> bool {
     url.scheme() == "https"
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
-        && url.host_str() == Some(RELEASE_HOST)
+        && url.host_str() == Some(host)
 }
 
-// Forgejo redirects each asset to a numbered attachment on lucia.st (#2490).
-// This host may serve the requested file, but cannot supply release metadata.
-fn mirror_attachment(url: &Url) -> Option<(&str, &str)> {
-    let path = MIRROR_FILES
-        .iter()
-        .find_map(|files| url.as_str().strip_prefix(files))?;
-    let (tag, rest) = path.split_once('/')?;
-    let (id, name) = rest.split_once('/')?;
-    history::stable(tag)?;
-    (!id.is_empty()
-        && id.bytes().all(|b| b.is_ascii_digit())
-        && matches!(name, CHECKSUMS_NAME | ASSET_NAME))
-    .then_some((tag, name))
+fn is_github_asset_url(url: &Url) -> bool {
+    if !secure_host(url, RELEASE_HOST) {
+        return false;
+    }
+    let Some(path) = url.path().strip_prefix("/luisgabriel-eng/VIdra/releases/download/") else {
+        return false;
+    };
+    let Some((tag, name)) = path.split_once('/') else {
+        return false;
+    };
+    url.query().is_none()
+        && url.fragment().is_none()
+        && history::stable(tag).is_some()
+        && matches!(name, CHECKSUMS_NAME | ASSET_NAME)
 }
 
 fn allowed_response_url(url: &Url) -> bool {
-    is_release_host(url) || mirror_attachment(url).is_some()
+    secure_host(url, RELEASE_API_HOST)
+        || (secure_host(url, RELEASE_ASSET_HOST) && url.query().is_some())
 }
 
 fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
-    // GTA Hub serves metadata directly. Only the requested attachment may redirect.
-    let ([original], Some((tag, name))) = (previous, mirror_attachment(next)) else {
-        return false;
-    };
-    original.as_str() == format!("{}/download/{tag}/{name}", RELEASE_PAGE)
+    // GitHub release assets redirect to a signed URL on this dedicated host.
+    // Metadata and any other host remain disallowed.
+    previous.len() == 1
+        && is_github_asset_url(&previous[0])
+        && secure_host(next, RELEASE_ASSET_HOST)
+        && next.query().is_some()
 }
 
 fn http_client(timeout: Duration) -> Result<Client> {
@@ -282,7 +282,7 @@ fn http_client(timeout: Duration) -> Result<Client> {
         }))
         .connect_timeout(Duration::from_secs(15))
         .timeout(timeout)
-        .user_agent(format!("VODKA-Launcher/{CURRENT_VERSION}"))
+        .user_agent(format!("VIdra-Launcher/{CURRENT_VERSION}"))
         .build()
         .context("Creating HTTP client for updater")
 }
@@ -369,7 +369,7 @@ fn download_verified_zip(
     let asset_url = info
         .asset_url
         .as_deref()
-        .context("Release is missing vodka-continued-win64.zip")?;
+        .context("Release is missing VIdra-win64.zip")?;
     ensure!(
         allowed_update_url(asset_url),
         "Refusing download from an unknown host"
@@ -410,7 +410,7 @@ fn download_verified_zip(
         info.asset_size,
     );
     let mut response = retry_interrupted_get(|| client.get(asset_url).send())
-        .context("Downloading vodka-continued-win64.zip")?;
+        .context("Downloading VIdra-win64.zip")?;
     ensure!(
         response.status().is_success(),
         "Update download returned HTTP {}",
@@ -790,7 +790,7 @@ impl UpdateTarget<'_> {
     }
 }
 
-/// Resolve the selected tag again from GTA Hub before installing.
+/// Resolve the selected tag again from GitHub before installing.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
     let info = match version {
         Some(tag) => history::rollback(tag)?,
@@ -845,17 +845,26 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_gtahub_can_supply_release_metadata_and_assets() {
-        assert!(allowed_update_url(RELEASE_API));
+    fn only_vidra_github_release_assets_can_be_downloaded() {
+        assert!(!allowed_update_url(RELEASE_API));
+        let asset = format!("{RELEASE_PAGE}/download/vidra-1.2.1/{ASSET_NAME}");
+        assert!(allowed_update_url(&asset));
+        assert!(allowed_response_url(&url(RELEASE_API)));
+        let redirect = url("https://release-assets.githubusercontent.com/github-production-release-asset?token=valid");
+        assert!(allowed_redirect(&[url(&asset)], &redirect));
+        assert!(allowed_response_url(&redirect));
         for origin in [
             "https://git.vodka.build", "https://download.vodka.build",
             "https://github.com", "https://api.github.com", "https://objects.githubusercontent.com",
             "https://git.gtahub.st:8443", "https://user@git.gtahub.st", "http://git.gtahub.st",
         ] {
             assert!(!allowed_update_url(origin));
-            assert!(!allowed_redirect(&[url(RELEASE_API)], &url(origin)));
+            assert!(!allowed_redirect(&[url(&asset)], &url(origin)));
         }
-        assert!(!allowed_redirect(&[url(RELEASE_API)], &url(RELEASE_PAGE)));
+        assert!(!allowed_redirect(&[url(RELEASE_API)], &redirect));
+        assert!(!allowed_redirect(&[url(&asset)], &url("https://release-assets.githubusercontent.com/file")));
+        assert!(!allowed_update_url("https://github.com/other/repo/releases/download/vidra-1.2.1/SHA256SUMS.txt"));
+        assert!(!allowed_update_url("https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/other.zip"));
     }
 
     #[test]
@@ -1257,11 +1266,11 @@ mod tests {
     #[test]
     fn parses_sha256sums_lines() {
         let hash = "6d8e088e9e26c112fccf49f4655b974637f537947412da59fe8942ec71a720ae";
-        let text = format!("# release sums\n{hash}  vodka-continued-win64.zip\n");
+        let text = format!("# release sums\n{hash}  VIdra-win64.zip\n");
         assert_eq!(parse_checksum(&text, ASSET_NAME).as_deref(), Some(hash));
-        let star = format!("{} *dist/vodka-continued-win64.zip\n", hash.to_uppercase());
+        let star = format!("{} *dist/VIdra-win64.zip\n", hash.to_uppercase());
         assert_eq!(parse_checksum(&star, ASSET_NAME).as_deref(), Some(hash));
-        assert_eq!(parse_checksum("badhash  vodka-continued-win64.zip", ASSET_NAME), None);
+        assert_eq!(parse_checksum("badhash  VIdra-win64.zip", ASSET_NAME), None);
     }
 
     #[test]
@@ -1576,114 +1585,55 @@ mod tests {
     }
 
     #[test]
-    fn forgejo_redirects_only_to_the_requested_release_attachment() {
-        for (tag, id, name) in [
-            ("vodka-continued-1.2.1", "16108", CHECKSUMS_NAME),
-            ("vodka-continued-1.2.1", "16105", ASSET_NAME),
-            ("vodka-continued-1.2.0", "14986", CHECKSUMS_NAME),
-        ] {
-            let original = url(&format!(
-                "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/download/{tag}/{name}"
-            ));
-            assert!(allowed_update_url(original.as_str()));
-            for repo in ["vodka-continued", "vodka"] {
-                let attachment = url(&format!("https://lucia.st/git/ClemEsBot1/{repo}/{tag}/{id}/{name}"));
-                assert!(!allowed_update_url(attachment.as_str()));
-                assert!(allowed_redirect(&[original.clone()], &attachment));
-                assert!(allowed_response_url(&attachment));
-            }
-        }
-    }
-
-    #[test]
-    fn mirror_redirects_require_exact_release_tags() {
-        for tag in ["vodka-continued-1.2.10", "vodka-continued-10.0.0"] {
-            let original = url(&format!("{RELEASE_PAGE}/download/{tag}/{ASSET_NAME}"));
-            let next = url(&format!("{}{tag}/1/{ASSET_NAME}", MIRROR_FILES[0]));
-            assert!(allowed_redirect(&[original], &next));
-        }
-        for tag in [
-            "vodka-continued-1.2", "vodka-continued-1.2.1.0", "vodka-continued-1.2.01", "vodka-continued-1.2.+1",
-            "vodka-continued-1.2.1-beta", "vodka-continued-1.2.1+meta", "vodka-continued-v1.2.1", "Vodka-continued-1.2.1",
-            "vodka-continued-", "vodka-continued", "v1.2.1", "1.2.1", "v0.9.2-vram.1.2.1",
-        ] {
-            let next = url(&format!("{}{tag}/1/{ASSET_NAME}", MIRROR_FILES[0]));
-            assert!(!allowed_response_url(&next), "{tag}");
-        }
-    }
-
-    #[test]
-    fn the_original_project_cannot_supply_updates() {
-        let tag = "vodka-continued-1.2.1";
-        let ours = url(&format!("{RELEASE_PAGE}/download/{tag}/{ASSET_NAME}"));
-        let theirs = url(&format!("https://lucia.st/git/skuza/vodka/{tag}/1/{ASSET_NAME}"));
-        assert!(!allowed_redirect(&[ours], &theirs));
-        assert!(!allowed_response_url(&theirs));
-    }
-
-    #[test]
-    fn mirror_redirect_cannot_switch_host_release_or_file() {
-        let previous = [url(
-            "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/download/vodka-continued-1.2.1/SHA256SUMS.txt",
-        )];
+    fn github_release_redirects_are_limited_to_the_signed_asset_host() {
+        let original = url(&format!("{RELEASE_PAGE}/download/vidra-1.2.1/{ASSET_NAME}"));
         for target in [
-            "http://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://lucia.st.evil.example/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://lucia.st@evil.example/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://user:pass@lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://lucia.st:8443/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/other/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/ClemEsBot1/vodka-other/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/other/vodka-continued/vodka-continued-1.2.1/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1/bad/SHA256SUMS.txt",
-            "https://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1//SHA256SUMS.txt",
-            "https://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt/extra",
-            "https://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt?other",
+            "https://release-assets.githubusercontent.com/download?token=ok",
+            "https://release-assets.githubusercontent.com/objects/hash?token=ok",
         ] {
             let next = url(target);
-            assert!(!allowed_redirect(&previous, &next), "{target}");
-            assert!(!allowed_response_url(&next), "{target}");
+            assert!(allowed_redirect(&[original.clone()], &next));
+            assert!(allowed_response_url(&next));
         }
         for target in [
-            "https://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.0/14986/SHA256SUMS.txt",
-            "https://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16105/vodka-continued-win64.zip",
-            "https://github.com/ClemEsBot1/vodka-fix/releases/download/vodka-continued-1.2.1/SHA256SUMS.txt",
+            "http://release-assets.githubusercontent.com/download?token=ok",
+            "https://release-assets.githubusercontent.com:8443/download?token=ok",
+            "https://user@release-assets.githubusercontent.com/download?token=ok",
+            "https://objects.githubusercontent.com/download?token=ok",
+            "https://evil.example/download?token=ok",
+            "https://release-assets.githubusercontent.com/download",
         ] {
-            assert!(!allowed_redirect(&previous, &url(target)), "{target}");
+            let next = url(target);
+            assert!(!allowed_redirect(&[original.clone()], &next), "{target}");
+            assert!(!allowed_response_url(&next), "{target}");
+        }
+        assert!(!allowed_redirect(&[original.clone(), original.clone()], &url("https://release-assets.githubusercontent.com/file?token=ok")));
+    }
+
+    #[test]
+    fn github_release_asset_urls_require_the_vidra_repo_tag_and_expected_filename() {
+        for name in [ASSET_NAME, CHECKSUMS_NAME] {
+            assert!(allowed_update_url(&format!("{RELEASE_PAGE}/download/vidra-1.2.1/{name}")));
+        }
+        for target in [
+            "https://github.com/other/repo/releases/download/vidra-1.2.1/SHA256SUMS.txt",
+            "https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/other.zip",
+            "https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/SHA256SUMS.txt/extra",
+            "https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/SHA256SUMS.txt?other=1",
+            "http://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/SHA256SUMS.txt",
+        ] {
+            assert!(!allowed_update_url(target), "{target}");
         }
     }
 
     #[test]
-    fn mirror_attachment_is_terminal_and_cannot_serve_metadata_or_github() {
-        let attachment = url("https://lucia.st/git/ClemEsBot1/vodka/vodka-continued-1.2.1/16108/SHA256SUMS.txt");
+    fn release_asset_redirect_cannot_use_the_old_project_or_metadata_endpoint() {
+        let attachment = url("https://release-assets.githubusercontent.com/file?token=ok");
         for original in [
-            "https://git.gtahub.st/api/v1/repos/ClemEsBot1/vodka/releases/latest",
-            "https://github.com/ClemEsBot1/vodka-fix/releases/download/vodka-continued-1.2.1/SHA256SUMS.txt",
+            "https://api.github.com/repos/luisgabriel-eng/VIdra/releases/latest",
+            "https://github.com/ClemEsBot1/vodka-continued/releases/download/vidra-1.2.1/SHA256SUMS.txt",
         ] {
             assert!(!allowed_redirect(&[url(original)], &attachment));
         }
-        let mirror =
-            url("https://git.gtahub.st/ClemEsBot1/vodka/releases/download/vodka-continued-1.2.1/SHA256SUMS.txt");
-        assert!(!allowed_redirect(&[mirror.clone(), attachment], &mirror));
-    }
-
-    /// Network: `cargo test -- --ignored mirror_release_is_usable`.
-    #[test]
-    #[ignore]
-    fn mirror_release_is_usable() {
-        let info = check().expect("mirror answers");
-        assert_eq!(info.source, "git.gtahub.st");
-        assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
-        assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
-        println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);
-
-        let client = http_client(Duration::from_secs(20)).unwrap();
-        let sums = client.get(info.checksums_url.unwrap()).send().unwrap();
-        assert!(sums.status().is_success());
-        let text = history::response_text(sums, 64 * 1024).unwrap();
-        assert!(parse_checksum(&text, ASSET_NAME).is_some());
-        let zip = client.head(info.asset_url.unwrap()).send().unwrap();
-        assert!(zip.status().is_success());
-        assert!(allowed_response_url(zip.url()));
     }
 }

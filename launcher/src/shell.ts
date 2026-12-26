@@ -163,7 +163,7 @@ function getTopbarSubtitle(tab: Tab = 'Settings'): string {
     case 'Benchmark':
       return t('Measure frame rates with VIrage and compare runs.')
     case 'Saves':
-      return t('VODKA backs up your saves before every import or update.')
+      return t('VIdra backs up your saves before every import or update.')
     case 'Logs':
       return ''
   }
@@ -1076,7 +1076,7 @@ function mountShell(): void {
   listenForClose()
   window.addEventListener('resize', fitShell)
   void document.fonts.ready.then(fitShell)
-  const hubTitle = tx('Open the project page on GTA Hub')
+  const hubTitle = tx('Open VIdra on GitHub')
   closeDropdown(app)
   app.innerHTML = `
     <div class="app-frame" id="app-frame" data-home="false">
@@ -1099,7 +1099,7 @@ function mountShell(): void {
         </nav>
         <div class="grow" data-tauri-drag-region></div>
         <button type="button" class="hub-link" data-action="open-link" data-link="project" aria-label="${hubTitle}" title="${hubTitle}">
-          <span dir="ltr">GTA Hub</span>${icons.external}
+          <span dir="ltr">GitHub</span>${icons.external}
         </button>
       </header>
       <div class="notices" id="notices">

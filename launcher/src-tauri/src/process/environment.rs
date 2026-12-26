@@ -291,7 +291,7 @@ fn build_for_adapter(
         );
         #[cfg(windows)]
         anyhow::bail!(
-            "Missing 'shader-replace' folder next to vodka-continued.exe ({}). Extract the full vodka-continued-win64.zip archive (including the shader-replace folder) into one folder, not just the .exe files.",
+            "Missing 'shader-replace' folder next to vodka-continued.exe ({}). Extract the full VIdra-win64.zip archive (including the shader-replace folder) into one folder, not just the .exe files.",
             root.join("shader-replace").display()
         );
     };

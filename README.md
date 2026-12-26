@@ -5,7 +5,7 @@ VIdra is a personal launcher rebrand built on Vodka Continued. It gives the laun
 > [!IMPORTANT]
 > **Tested on one PC only**, with an RTX 4070 SUPER. Other graphics cards, Linux and most settings were checked by automated tests and by reading the code only. Back up your saves before you try it, and see [Good to know](#good-to-know).
 
-**[Upstream downloads](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases)** · **[Upstream issue tracker](https://git.gtahub.st/ClemEsBot1/vodka-continued/issues)** · **[Guide to settings, HDR, mods and Linux](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/branch/main/docs/vodka-guide.md)**
+**[VIdra downloads](https://github.com/luisgabriel-eng/VIdra/releases)** · **[VIdra issue tracker](https://github.com/luisgabriel-eng/VIdra/issues)** · **[Guide to settings, HDR, mods and Linux](docs/vodka-guide.md)**
 
 There is no VIdra binary release. Packages from the upstream downloads keep the original launcher branding; build this checkout to use the VIdra launcher.
 
@@ -215,7 +215,7 @@ You need a working VODKA folder. If you have none, follow the [quick start in th
 
 1. Close the game and the launcher.
 2. Copy your VODKA folder, your saves and your launcher settings to a safe place. **Settings → Launcher → Folders** shows where your saves are. The launcher settings are in `launcher-config.json`, in `%APPDATA%\app.skuza.vodka` or beside the launcher.
-3. Download `vodka-continued-win64.zip` and `SHA256SUMS.txt` from the [releases page](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases). Compare the checksum with `Get-FileHash -Algorithm SHA256 .\vodka-continued-win64.zip`.
+3. Download `VIdra-win64.zip` and `SHA256SUMS.txt` from the [releases page](https://github.com/luisgabriel-eng/VIdra/releases). Compare the checksum with `Get-FileHash -Algorithm SHA256 .\VIdra-win64.zip`.
 4. Extract the ZIP over your VODKA folder and replace the files. Your runtimes and mods stay in place.
 5. Start `vodka-continued-launcher.exe` from that folder. It should show **v1.0.2**.
 6. Delete `vodka.exe` and `vodka-launcher.exe` if they are still in the folder. They are the old programs under their old names. Point your own shortcuts, and anything that watches for `vodka.exe`, to the new names. If you raised the driver's shader heap or chose the graphics card for `vodka.exe`, **System → Health** offers it again for the new name.
@@ -230,7 +230,7 @@ Installing a release of the original by hand replaces this fork's changes.
 
 Nobody has played this build on Linux yet. The launcher was tested on Ubuntu 22.04 without the game. Reports are welcome.
 
-Download `vodka-continued-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from the [releases page](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases), extract it into a new folder and start `vodka-continued-launcher`. You need Proton with [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), or Wine with vkd3d-proton. The [Linux guide](linux/README.md) has every step. Updates on Linux are installed by hand.
+Download `vodka-continued-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from the [releases page](https://github.com/luisgabriel-eng/VIdra/releases), extract it into a new folder and start `vodka-continued-launcher`. You need Proton with [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), or Wine with vkd3d-proton. The [Linux guide](linux/README.md) has every step. Updates on Linux are installed by hand.
 
 ## Report a problem
 
@@ -247,6 +247,12 @@ Everything else, such as settings, HDR, mods, ultrawide, controls, Linux and tro
 ## Build from source
 
 You need Rust through rustup, Visual Studio Build Tools with the C++ workload and Windows SDK, the DirectX Shader Compiler, Node.js 24 and pnpm 11. NSIS is needed only for the installer.
+
+Run `VIdra-Manager.bat` from the checkout to open the project builder. Choose **3** for a normal local build: it compiles the launcher and runtime and prepares `dist\VIdra-win64.zip` plus `dist\SHA256SUMS.txt` at the current version. You do **not** need option 4 after option 3.
+
+Choose **4** only when preparing a new release. It asks for the next version and release notes, updates the version manifests, lockfiles, README example and changelog, then builds a package. It does not commit or publish anything. Review and commit those version changes, then run **3** again so the final package contains the build ID for that commit. To publish, push the commit and manually run the **Release** workflow from GitHub Actions with **Publish the release** enabled.
+
+If pnpm is unavailable but `launcher\dist` already exists, the launcher and combined build reuse that compiled frontend. Install Node.js and pnpm to rebuild frontend source changes.
 
 ```powershell
 .\scripts\check.ps1            # Run the checks

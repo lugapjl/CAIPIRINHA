@@ -6,7 +6,7 @@
 :root {
   --font-mono: "Cascadia Mono", "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
   --dur: 150ms;
-  --radius-pill: 999px;
+  --radius-pill: 5px;
   --topbar-height: 52px;
   --inline-sign: 1;
 }

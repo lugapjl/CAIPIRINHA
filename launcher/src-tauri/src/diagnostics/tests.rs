@@ -245,7 +245,7 @@ fn safe_issue_form_is_allowlisted_and_contains_no_report_data() {
     assert!(crate::COMMUNITY_LINKS.contains(&("report-issue", ISSUE_URL)));
     let url = reqwest::Url::parse(ISSUE_URL).unwrap();
     assert_eq!(url.scheme(), "https");
-    assert_eq!(url.host_str(), Some("git.gtahub.st"));
+    assert_eq!(url.host_str(), Some("github.com"));
     assert_eq!(url.path(), "/ClemEsBot1/vodka-continued/issues/new");
     let fields: std::collections::HashMap<_, _> = url.query_pairs().collect();
     assert_eq!(fields.len(), 4);

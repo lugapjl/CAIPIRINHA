@@ -1,6 +1,6 @@
 name: Release
 
-# The launcher updates from GTA Hub, not from GitHub: see docs/development/fork-release.md.
+# The launcher updates from GitHub Releases: see docs/development/fork-release.md.
 # Builds the package on GitHub. Run it from the Actions tab, after raising
 # the version on main. Without "publish" it only keeps the package as an artifact.
 on:
@@ -51,9 +51,9 @@ jobs:
           if ($LASTEXITCODE -or -not $tag) { throw 'No earlier release' }
           git diff --quiet $tag HEAD -- shaders
           if ($LASTEXITCODE) { throw "shaders/ changed since $tag. Build this release locally." }
-          gh release download $tag -p vodka-continued-win64.zip -p SHA256SUMS.txt -D $env:RUNNER_TEMP
+          gh release download $tag -p VIdra-win64.zip -p SHA256SUMS.txt -D $env:RUNNER_TEMP
           if ($LASTEXITCODE) { throw 'Download failed' }
-          $zip = Join-Path $env:RUNNER_TEMP 'vodka-continued-win64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'VIdra-win64.zip'
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if (-not (Select-String -Quiet -SimpleMatch $hash (Join-Path $env:RUNNER_TEMP 'SHA256SUMS.txt'))) { throw 'Wrong checksum' }
           Expand-Archive $zip (Join-Path $env:RUNNER_TEMP 'last')
@@ -66,9 +66,9 @@ jobs:
         run: .\scripts\build-release.ps1 -SkipInstaller
       - uses: actions/upload-artifact@v4
         with:
-          name: vodka-continued-win64
+          name: VIdra-win64
           path: |
-            dist/vodka-continued-win64.zip
+            dist/VIdra-win64.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
@@ -90,7 +90,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: vodka-continued-win64
+          name: VIdra-win64
           path: dist
       - name: Publish
         run: |
@@ -100,5 +100,5 @@ jobs:
           tr -d '\r' < dist/SHA256SUMS.txt | (cd dist && sha256sum -c -)
           notes=(--generate-notes)
           if [ -n "$NOTES" ]; then notes=(--notes "$NOTES"); fi
-          gh release create "vodka-continued-$version" dist/vodka-continued-win64.zip dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --title "Vodka Continued $version" --latest "${notes[@]}"
+          gh release create "vidra-$version" dist/VIdra-win64.zip dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "VIdra $version" --latest "${notes[@]}"

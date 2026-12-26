@@ -66,7 +66,7 @@ test('manual releases exclude updater calls and Agility even with a stale catalo
   assert.match(s.updateMenu(), /vodka-continued-linux-x86_64\.tar\.gz[^]*data-link="releases"/)
   assert.doesNotMatch(s.updateMenu(), /check-update|previous-versions/)
   // Windows files go over the installed folder, so its menu must not say "new folder".
-  s.boot.platform.archive = 'vodka-continued-win64.zip'
+  s.boot.platform.archive = 'VIdra-win64.zip'
   assert.match(s.updateMenu(), /data-link="releases"/)
   assert.doesNotMatch(s.updateMenu(), /vodka-continued-win64|new folder/)
   await s.checkForUpdates(false)

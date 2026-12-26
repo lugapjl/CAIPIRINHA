@@ -98,7 +98,7 @@ export async function renderReport(
   ctx.fillStyle = theme.accent
   ctx.fillRect(0, 0, WIDTH, 4)
 
-  // Header: VODKA's mark and name, then the title.
+  // Header: VIdra's mark and name, then the title.
   const mark = 56
   // The same mark as the launcher title bar: a rounded square with the V cut out.
   ctx.save()
@@ -111,7 +111,7 @@ export async function renderReport(
   ctx.fill(square, 'evenodd')
   ctx.restore()
   const headX = MARGIN + mark + 14
-  text('VODKA', headX, 66, `700 30px ${theme.display}`, theme.fg)
+  text('VIdra', headX, 66, `700 30px ${theme.display}`, theme.fg)
   text(`${locale.title} · ${locale.track}`, headX, 96, `600 20px ${theme.display}`, theme.muted)
 
   // Run cards on the left.

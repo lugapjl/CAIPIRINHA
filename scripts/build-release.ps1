@@ -27,6 +27,9 @@ of this script.
 For packaging tests with dummy executables only. Requires -SkipBuild.
 .PARAMETER SkipInstaller
 Builds only portable packages and removes any previous installer from dist.
+.PARAMETER SkipFrontendBuild
+Uses the existing launcher/dist frontend files. This is for testing or packaging on a machine
+without pnpm; regenerate that folder with pnpm before publishing UI changes.
 .PARAMETER WithLinux
 Also package vodka-continued-linux-x86_64.tar.gz for Wine or Proton using Python 3.10+ on PATH.
 Omitting this switch removes any previous Linux archive from dist.
@@ -49,6 +52,7 @@ param(
     [string]$TargetDir = $env:CARGO_TARGET_DIR,
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
+    [switch]$SkipFrontendBuild,
     [switch]$WithLinux,
     [string]$LinuxLauncher,
     [string]$LinuxLauncherSha256,
@@ -443,33 +447,41 @@ if ($SkipBuild) {
     & $dxc -help | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "DXC failed to start at '$dxc'." }
 
-    # Probe from the same folder and with the same non-interactive environment
-    # as install/build. A pnpm shim on PATH can itself be backed by Corepack.
-    $uiEnv = @{
-        COREPACK_ENABLE_AUTO_PIN = '0'
-        COREPACK_ENABLE_DOWNLOAD_PROMPT = '0'
-        CI = 'true'
-        npm_config_update_notifier = 'false'
-        PNPM_UPDATE_NOTIFIER = 'false'
-    }
-    $pnpm = $null
-    foreach ($name in 'pnpm', 'corepack') {
-        $runner = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $runner) { continue }
-        $pnpmArgs = @(if ($name -eq 'corepack') { 'pnpm' })
-        try {
-            Invoke-Build $launcherDir $uiEnv { & $runner.Source @pnpmArgs --version } | Out-Null
-            $pnpm = $runner.Source
-            break
-        } catch {
-            Write-Verbose "Failed to probe pnpm via '$($runner.Source)': $_"
+    if ($SkipFrontendBuild) {
+        $frontendIndex = Join-Path $launcherDir 'dist\index.html'
+        if (-not (Test-Path -LiteralPath $frontendIndex -PathType Leaf)) {
+            throw "-SkipFrontendBuild needs an existing '$frontendIndex'. Build the frontend with pnpm first."
         }
-    }
-    if (-not $pnpm) { throw 'Cannot run pnpm non-interactively. Install pnpm or enable Corepack.' }
+        Write-Warning 'Using the existing launcher/dist frontend. UI source changes will not be included unless that folder was rebuilt.'
+    } else {
+        # Probe from the same folder and with the same non-interactive environment
+        # as install/build. A pnpm shim on PATH can itself be backed by Corepack.
+        $uiEnv = @{
+            COREPACK_ENABLE_AUTO_PIN = '0'
+            COREPACK_ENABLE_DOWNLOAD_PROMPT = '0'
+            CI = 'true'
+            npm_config_update_notifier = 'false'
+            PNPM_UPDATE_NOTIFIER = 'false'
+        }
+        $pnpm = $null
+        foreach ($name in 'pnpm', 'corepack') {
+            $runner = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $runner) { continue }
+            $pnpmArgs = @(if ($name -eq 'corepack') { 'pnpm' })
+            try {
+                Invoke-Build $launcherDir $uiEnv { & $runner.Source @pnpmArgs --version } | Out-Null
+                $pnpm = $runner.Source
+                break
+            } catch {
+                Write-Verbose "Failed to probe pnpm via '$($runner.Source)': $_"
+            }
+        }
+        if (-not $pnpm) { throw 'Cannot run pnpm non-interactively. Install pnpm or enable Corepack.' }
 
-    # Fail on dependency or UI errors before spending minutes linking the runtime.
-    Invoke-Build $launcherDir $uiEnv { & $pnpm @pnpmArgs install --frozen-lockfile }
-    Invoke-Build $launcherDir $uiEnv { & $pnpm @pnpmArgs run build }
+        # Fail on dependency or UI errors before spending minutes linking the runtime.
+        Invoke-Build $launcherDir $uiEnv { & $pnpm @pnpmArgs install --frozen-lockfile }
+        Invoke-Build $launcherDir $uiEnv { & $pnpm @pnpmArgs run build }
+    }
 
     # vodka-continued.exe: fat LTO and one codegen unit, as the published builds are.
     $selector = @(if ($Toolchain) { "+$Toolchain" })
@@ -631,7 +643,7 @@ if ($actualShaderPack -cne $pinnedShaderPack) {
 }
 
 $package = 'vodka-continued-win64'
-$zipName = "$package.zip"
+$zipName = 'VIdra-win64.zip'
 $setupName = 'Vodka-Continued-Setup.exe'
 $linuxName = 'vodka-continued-linux-x86_64.tar.gz'
 $dist = Join-Path $repo 'dist'

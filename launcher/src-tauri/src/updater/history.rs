@@ -5,13 +5,13 @@ use serde::de::DeserializeOwned;
 // The first release under this name. Earlier ones look for updates at an address
 // that is gone and hold programs with other names, so they have to be installed by hand.
 const FIRST_RELEASE: &str = "1.0.0";
-const TAG: &str = "vodka-continued-";
+const TAG: &str = "vidra-";
 
 /// Says in the launcher's bytes which release it is, for [`verify_release`].
 /// `scripts/build-release.ps1` checks that it is there.
 static RELEASE_MARK: &str = concat!("VODKA-CONTINUED-RELEASE:", env!("CARGO_PKG_VERSION"), ";");
 
-/// A release tag: `vodka-continued-<version>`, with three plain numbers.
+/// A release tag: `vidra-<version>`, with three plain numbers.
 pub(super) fn stable(tag: &str) -> Option<SemVer> {
     let number = tag.strip_prefix(TAG)?;
     let version = parse_semver(number)?;
@@ -56,7 +56,7 @@ pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -
 fn fetch<T: DeserializeOwned>(suffix: &str) -> Result<T> {
     let client = http_client(Duration::from_secs(20))?;
     let request = client.get(format!("{RELEASE_API}{suffix}")).header("Accept", "application/json");
-    let name = RELEASE_HOST;
+    let name = RELEASE_API_HOST;
     let response = request
         .send()
         .with_context(|| format!("Checking {name} for releases"))?;
@@ -174,7 +174,7 @@ fn eligible(releases: Vec<ReleaseMetadata>, current: &str) -> Vec<UpdateInfo> {
 }
 
 pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
-    Ok(eligible(fetch("?limit=100")?, CURRENT_VERSION))
+    Ok(eligible(fetch("?per_page=100")?, CURRENT_VERSION))
 }
 
 // The checksum authenticates the ZIP against the release metadata. Check the
@@ -272,18 +272,18 @@ mod tests {
     #[test]
     fn rollback_accepts_only_exact_earlier_releases_under_this_name() {
         for tag in [
-            "", "latest", "1.0.0", "v1.0.0", "vodka-continued-1.0", "vodka-continued-01.0.0", "Vodka-continued-1.0.0",
-            "vodka-continued-1.0.0 ", "vodka-continued-1.0.0/../", "vodka-continued-1.0.0+local", "vodka-continued-1.0.0-rc.1",
+            "", "latest", "1.0.0", "v1.0.0", "vidra-1.0", "vidra-01.0.0", "Vodka-continued-1.0.0",
+            "vidra-1.0.0 ", "vidra-1.0.0/../", "vidra-1.0.0+local", "vidra-1.0.0-rc.1",
             // Before the first release, or of the earlier name.
-            "vodka-continued-0.9.9", "v0.9.2-vram.1.2.3",
-            "vodka-continued-999.0.0",
+            "vidra-0.9.9", "v0.9.2-vram.1.2.3",
+            "vidra-999.0.0",
             &format!("{TAG}{CURRENT_VERSION}"),
         ] {
             assert!(rollback_version(tag).is_err(), "{tag}");
         }
-        assert!(older_release("vodka-continued-1.0.0", "1.0.1").is_ok());
-        assert!(older_release("vodka-continued-1.9.0", "1.10.0").is_ok());
-        assert!(older_release("vodka-continued-1.0.1", "1.0.1").is_err());
+        assert!(older_release("vidra-1.0.0", "1.0.1").is_ok());
+        assert!(older_release("vidra-1.9.0", "1.10.0").is_ok());
+        assert!(older_release("vidra-1.0.1", "1.0.1").is_err());
     }
 
     #[test]
@@ -302,7 +302,7 @@ mod tests {
     fn only_a_later_release_under_this_name_is_an_update() {
         let found = |tag: &str| info(fixture(tag), None).map(|i| i.update_available);
         assert!(!found(&format!("{TAG}{CURRENT_VERSION}")).unwrap());
-        assert!(found("vodka-continued-999.0.0").unwrap());
+        assert!(found("vidra-999.0.0").unwrap());
         assert!(is_newer("1.9.0", "1.10.0"));
         // The original's own versions are no release of this project.
         assert!(found("v9.9.9").is_err());
@@ -332,8 +332,8 @@ mod tests {
     #[test]
     fn history_excludes_incomplete_drafts_and_duplicates_and_sorts_numerically() {
         let mut input: Vec<_> = [
-            "vodka-continued-1.0.0", "vodka-continued-1.9.0", "vodka-continued-1.10.0", "vodka-continued-1.0.0",
-            "v0.9.2-vram.1.2.3", "v0.9.2", "v0.4.15", "vodka-continued-0.5.0", "vodka-continued-2.0.0",
+            "vidra-1.0.0", "vidra-1.9.0", "vidra-1.10.0", "vidra-1.0.0",
+            "v0.9.2-vram.1.2.3", "v0.9.2", "v0.4.15", "vidra-0.5.0", "vidra-2.0.0",
         ]
         .map(|tag| fixture(tag))
         .into();
@@ -346,17 +346,17 @@ mod tests {
             |r| drop(r.assets.remove(0)),
         ];
         for spoil in broken {
-            let mut release = fixture("vodka-continued-1.0.0");
+            let mut release = fixture("vidra-1.0.0");
             spoil(&mut release);
             assert!(names(vec![release]).is_empty());
         }
     }
 
     #[test]
-    fn mirror_must_match_requested_tag_and_all_urls() {
-        let tag = "vodka-continued-1.2.0";
+    fn github_release_must_match_requested_tag_and_all_urls() {
+        let tag = "vidra-1.2.0";
         assert!(info(fixture(tag), Some(tag)).is_ok());
-        assert!(info(fixture(tag), Some("vodka-continued-1.2.1")).is_err());
+        assert!(info(fixture(tag), Some("vidra-1.2.1")).is_err());
         let mut bad = fixture(tag);
         bad.assets[1].browser_download_url = format!("https://git.vodka.build/ClemEsBot1/vodka-continued/releases/download/{tag}/{CHECKSUMS_NAME}");
         assert!(info(bad, Some(tag)).is_err());
@@ -390,24 +390,24 @@ mod tests {
     fn missing_or_null_title_and_notes_use_the_release_tag() {
         for nullable in [false, true] {
             let mut json = serde_json::json!({
-                "tag_name":"vodka-continued-1.2.0", "draft":false, "prerelease":false,
-                "html_url":"https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.2.0"
+                "tag_name":"vidra-1.2.0", "draft":false, "prerelease":false,
+                "html_url":"https://github.com/luisgabriel-eng/VIdra/releases/tag/vidra-1.2.0"
             });
             if nullable {
                 json["name"] = serde_json::Value::Null;
                 json["body"] = serde_json::Value::Null;
             }
             let mut release: ReleaseMetadata = serde_json::from_value(json).unwrap();
-            release.assets = fixture("vodka-continued-1.2.0").assets;
+            release.assets = fixture("vidra-1.2.0").assets;
             let result = info(release, None).unwrap();
-            assert_eq!(result.release_name, "vodka-continued-1.2.0");
+            assert_eq!(result.release_name, "vidra-1.2.0");
             assert_eq!(result.notes, "");
         }
     }
 
     #[test]
-    #[ignore = "Live read-only request to GTA Hub"]
-    fn gtahub_history_and_exact_tags_are_usable() {
+    #[ignore = "Live read-only request to the VIdra GitHub releases API"]
+    fn github_history_and_exact_tags_are_usable() {
         let history = previous_releases().unwrap();
         // Empty until a second release with an updater is out.
         let Some(first) = history.first() else { return };

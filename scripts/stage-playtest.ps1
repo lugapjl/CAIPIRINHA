@@ -7,7 +7,7 @@ Use a portable build from this checkout's HEAD with its SHA256SUMS.txt.
 The report's references are relative to the receipt directory (proof.py --root).
 No save or cache is replaced. Keep the old installation and the transaction files.
 .EXAMPLE
-.\scripts\stage-playtest.ps1 -Package dist\vodka-continued-win64.zip -Profile profile.json -JsonOut playtest.json
+.\scripts\stage-playtest.ps1 -Package dist\VIdra-win64.zip -Profile profile.json -JsonOut playtest.json
 .EXAMPLE
 .\scripts\stage-playtest.ps1 --restore F:\private\receipt.json -JsonOut playtest.json
 #>

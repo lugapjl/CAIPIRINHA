@@ -953,7 +953,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
         tracing::warn!(
             file = %file.path.display(),
             "shader replacement refused: {why}. \
-             Using the translation. Reinstall with Vodka-Continued-Setup.exe or extract the full vodka-continued-win64.zip."
+             Using the translation. Reinstall with Vodka-Continued-Setup.exe or extract the full VIdra-win64.zip."
         );
         false
     });

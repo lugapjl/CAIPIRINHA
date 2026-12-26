@@ -249,7 +249,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
             if crate::platform::WRAPPED {
                 "Missing shader-replace folder. Extract the complete Linux archive or select a shader folder."
             } else {
-                "Missing shader-replace folder next to vodka-continued.exe. Extract the full vodka-continued-win64.zip archive (including shader-replace) into one folder."
+                "Missing shader-replace folder next to vodka-continued.exe. Extract the full VIdra-win64.zip archive (including shader-replace) into one folder."
             },
         );
     };
