@@ -479,6 +479,30 @@ const POOL_MIN_SHIFT: u32 = 12;
 const POOL_CLASSES: usize = 20;
 /// The most bytes the pool keeps for later buffers.
 const POOL_BYTES: usize = 128 << 20;
+static POOL_LIMIT: AtomicUsize = AtomicUsize::new(POOL_BYTES);
+
+/// Opt-in cap on returns during critical host pressure. Existing blocks
+/// stay available for reuse and age out via the bounded idle sweep.
+pub(crate) fn read_pool_pressure(critical: bool) {
+    static CRITICAL_LIMIT: OnceLock<usize> = OnceLock::new();
+    let limit = if critical {
+        *CRITICAL_LIMIT.get_or_init(|| {
+            std::env::var("LARP_MIPS_CRITICAL_POOL_MB")
+                .ok()
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .filter(|&mb| mb <= POOL_BYTES >> 20)
+                .map_or(POOL_BYTES, |mb| mb << 20)
+        })
+    } else {
+        POOL_BYTES
+    };
+    POOL_LIMIT.store(limit, Relaxed);
+}
+
+/// Return cap and cumulative counts for comparing retention policies.
+pub(crate) fn read_pool_stats() -> (usize, u64, u64) {
+    (POOL_LIMIT.load(Relaxed) >> 20, POOL_HITS.load(Relaxed), POOL_MISSES.load(Relaxed))
+}
 
 /// The class of a buffer of `len` bytes and its block's size; None past
 /// the largest.
@@ -522,9 +546,9 @@ impl Pool {
     }
 
     /// Keeps the block at `at` of `class` for a later buffer; false (the
-    /// caller frees it) when the pool holds [`POOL_BYTES`] already.
+    /// caller frees it) when it would exceed the current retention limit.
     fn give(&mut self, class: usize, cap: usize, at: usize) -> bool {
-        if self.bytes + cap > POOL_BYTES {
+        if self.bytes + cap > POOL_LIMIT.load(Relaxed) {
             return false;
         }
         let Some(free) = self.free.get_mut(class) else { return false };

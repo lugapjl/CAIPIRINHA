@@ -189,6 +189,7 @@ pub(crate) fn second(low: bool, headroom: Option<(u64, u64)>) -> bool {
         let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let (relief, said) = &mut *state;
         let own = relief.step(low, headroom, || crate::drivercache::on_low_ram(headroom));
+        crate::mips::read_pool_pressure(relief.level == Level::Critical);
         let before = said.level;
         (own, before, said.due(relief.level, given(), crate::host::now_ms()).then_some(relief.level))
     };
@@ -234,6 +235,7 @@ fn line(when: &str) {
     let m = memory().unwrap_or_default();
     let (working_set, private) = process();
     let (held, held_free) = crate::hostmem::pc();
+    let (read_return_limit_mb, read_pool_hits, read_pool_misses) = crate::mips::read_pool_stats();
     let [pages, reads, heaps, empty] = take_given_mb();
     tracing::info!(
         pressure = when,
@@ -247,6 +249,9 @@ fn line(when: &str) {
         of_them_free_mb = mb(held_free),
         held_pages_mb = ?crate::pager::kept_bytes().map(mb),
         held_reads_mb = ?crate::mips::read_pool_bytes().map(mb),
+        read_return_limit_mb,
+        read_pool_hits,
+        read_pool_misses,
         driver_cache_mapped_mb = crate::drivercache::last_mapped_mb(),
         card_copies = crate::host::shadow_ram_ok(),
         let_go_pages_mb = pages,

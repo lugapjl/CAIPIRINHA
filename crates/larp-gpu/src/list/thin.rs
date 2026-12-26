@@ -3555,7 +3555,24 @@ fn promote_pending_under(
         if reserve.constrained() { ready.takers(room) } else { promoted.min(ready.idle) }
     };
     if pending.len() > 1 && (by_size || pending.iter().any(|r| r.kind != 0)) {
-        pending.sort_by_cached_key(|r| std::cmp::Reverse(work_key(r, by_size)));
+        if pending.len() <= 8 {
+            // Small submissions fit the inline promotion buffer below. Cache
+            // each changing work estimate once without a heap allocation.
+            // Strict comparison preserves submission order for equal keys.
+            let mut keys = [(false, 0u64); 8];
+            for i in 0..pending.len() {
+                let key = work_key(&pending[i], by_size);
+                let mut j = i;
+                while j > 0 && keys[j - 1] < key {
+                    keys[j] = keys[j - 1];
+                    pending.swap(j - 1, j);
+                    j -= 1;
+                }
+                keys[j] = key;
+            }
+        } else {
+            pending.sort_by_cached_key(|r| std::cmp::Reverse(work_key(r, by_size)));
+        }
     }
     if pending.len() >= 16 {
         // Pending holds the pointers live. Rank duplicates by their first slot.
@@ -3591,6 +3608,9 @@ fn promote_pending_under(
         return (None, 0);
     }
     for rec in pending {
+        if ready.queue.is_empty() {
+            break;
+        }
         if !rec.done()
             && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
             && let Some(r) = ready.queue.remove(pos)
