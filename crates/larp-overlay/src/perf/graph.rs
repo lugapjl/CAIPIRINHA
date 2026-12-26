@@ -105,7 +105,7 @@ fn caption(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
 }
 
 pub(super) fn draw(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
-    c.surface(card(r), 12.0, t.panel);
+    c.surface(card(r), 3.0, t.panel);
     caption(c, t, r, view);
     let axis = if view.full.is_some() { AXIS } else { PAD };
     // Clear of the card's round corners.

@@ -7,13 +7,14 @@ impl Layout<'_> {
     pub fn draw(self, t: &Theme, scale: f32, opacity: u32) -> Picture {
         let mut canvas = Canvas::panel(self.size, scale, t.bg, opacity);
         canvas.sky(Rect::new(0.0, 0.0, self.size.width, HEADER), t.sky_top, t.sky_mid);
+        canvas.fill(Rect::new(1.0, 1.0, (self.size.width - 2.0).max(0.0), 1.0), t.line_strong.mix(t.day, 0.12));
         for (r, block) in self.blocks {
             let y = r.center().y;
             match block {
                 Block::Header(version) => {
                     widgets::logo(&mut canvas, Point::new(r.x, r.y), ROW);
                     let brand = TextStyle::new(Face::Heading, 14.5);
-                    let end = left(&mut canvas, r.x + ROW + 7.0, y, "Vodka Continued", brand, t.day);
+                    let end = left(&mut canvas, r.x + ROW + 7.0, y, "VIdra", brand, t.day);
                     let version = fit(version, VALUE, r.right() - end - 10.0);
                     right(&mut canvas, r.right(), y, &version, VALUE, t.day);
                 }
@@ -22,7 +23,7 @@ impl Layout<'_> {
                 Block::Graph(view) => graph::draw(&mut canvas, t, r, view),
                 Block::Lows(lows) => trio(&mut canvas, t, r, lows),
                 Block::Limiter { heading, tip, urgent } => {
-                    canvas.surface(card(r), 12.0, t.surface);
+                    canvas.surface(card(r), 3.0, t.surface);
                     let mut middle = r.y + 9.0 + ROW / 2.0;
                     for line in heading {
                         left(&mut canvas, PAD, middle, &line, TITLE, if urgent { t.warn } else { t.fg });

@@ -58,6 +58,8 @@ pub enum DetourError {
     Displacement(usize),
     #[error("the code at {0:#x} is not the code the hook was written for")]
     OtherCode(usize),
+    #[error("the patch at {0:#x} overlaps another patch in the same group")]
+    Overlap(usize),
     #[error("no free page near {0:#x}")]
     NoRoom(usize),
     #[error("{0:#x} is out of reach of a 32-bit displacement")]
@@ -350,6 +352,42 @@ pub fn near_data(target: usize, len: usize) -> Result<usize, DetourError> {
 pub unsafe fn patch(target: usize, old: &[u8], new: &[u8]) -> Result<(), DetourError> {
     // SAFETY: as this function's contract.
     unsafe { patch_with(&System, target, old, new) }
+}
+
+/// Checks every expected byte range in a group before writing any patch.
+/// This prevents a build mismatch at one site from leaving only part of a
+/// multi-site change installed. A system-level write failure can still occur
+/// while applying the validated group.
+///
+/// # Safety
+/// Each `target` is mapped code whose `old` bytes are whole instructions and
+/// each `new` byte sequence may stand there. No thread may execute or modify
+/// any range while this function runs.
+pub unsafe fn patch_group(patches: &[(usize, &[u8], &[u8])]) -> Result<(), DetourError> {
+    let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(patches.len());
+    for &(target, old, new) in patches {
+        if old.is_empty() || new.len() != old.len() {
+            return Err(DetourError::Length(new.len()));
+        }
+        let end = target
+            .checked_add(old.len())
+            .ok_or(DetourError::Length(old.len()))?;
+        if ranges.iter().any(|&(start, stop)| target < stop && start < end) {
+            return Err(DetourError::Overlap(target));
+        }
+        // SAFETY: mapped ranges are part of this function's contract.
+        if unsafe { std::slice::from_raw_parts(target as *const u8, old.len()) } != old {
+            return Err(DetourError::OtherCode(target));
+        }
+        ranges.push((target, end));
+    }
+
+    for &(target, old, new) in patches {
+        // SAFETY: mapped code and no executing thread, as above. The full
+        // group was validated before the first write.
+        unsafe { patch(target, old, new)? };
+    }
+    Ok(())
 }
 
 unsafe fn patch_with(memory: &impl Memory, target: usize, old: &[u8], new: &[u8]) -> Result<(), DetourError> {

@@ -595,18 +595,23 @@ fn apply_denoiser_patches(hash: &str, base: usize, _rr_active: bool) {
     } else {
         ("", &[])
     };
-    let mut patched = 0usize;
-    for list in lists {
-        for p in *list {
-            // SAFETY: checked `expect` bytes inside the mapped title image before title threads start.
-            match unsafe { larp_loader::patch(base + p.rva, p.expect, p.write) } {
-                Ok(()) => patched += 1,
-                Err(e) => tracing::warn!(patch = p.name, rva = format_args!("{:#x}", p.rva), "{why}: denoiser patch skipped: {e}"),
-            }
-        }
+    let patches: Option<Vec<_>> = lists
+        .iter()
+        .flat_map(|list| list.iter())
+        .map(|p| base.checked_add(p.rva).map(|target| (target, p.expect, p.write)))
+        .collect();
+    let Some(patches) = patches else {
+        tracing::warn!("{why}: denoiser patch group skipped: address overflow");
+        return;
+    };
+    if patches.is_empty() {
+        return;
     }
-    if patched > 0 {
-        println!("dlss           {why}: patched {patched} title denoiser site(s)");
+    // SAFETY: these sites are inside the mapped, exact-hash title image and
+    // the title has not started executing yet.
+    match unsafe { larp_loader::patch_group(&patches) } {
+        Ok(()) => println!("dlss           {why}: patched {} title denoiser site(s)", patches.len()),
+        Err(e) => tracing::warn!(patches = patches.len(), "{why}: denoiser patch group skipped: {e}"),
     }
 }
 
