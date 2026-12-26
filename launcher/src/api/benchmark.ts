@@ -7,6 +7,32 @@ export interface BenchmarkSummary {
   frametime_p99_ms: number
 }
 
+export interface BenchmarkResourceSummary {
+  samples: number
+  systemCpuAvgPct: number | null
+  systemCpuPeakPct: number | null
+  gameCpuAvgPct: number | null
+  gameCpuPeakPct: number | null
+  systemRamPeakBytes: number | null
+  systemRamTotalBytes: number | null
+  processTreeRamPeakBytes: number | null
+  vramPeakBytes: number | null
+  vramBudgetBytes: number | null
+  sharedGpuPeakBytes: number | null
+  sharedGpuBudgetBytes: number | null
+  processReadBytes: number | null
+  processWriteBytes: number | null
+}
+
+export interface BenchmarkHostSnapshot {
+  os: string
+  processor: string | null
+  logicalProcessors: number
+  gpu: string | null
+  gpuDriver: string | null
+  gpuVramBytes: number | null
+}
+
 export interface BenchmarkVariant {
   resolution: string
   profile: string
@@ -32,6 +58,8 @@ export interface BenchmarkRun {
   vodka: string
   virage: string
   adapter: string | null
+  host?: BenchmarkHostSnapshot | null
+  resources?: BenchmarkResourceSummary | null
   trackHash: string | null
   summary: BenchmarkSummary | null
   passes: { name: string; summary: BenchmarkSummary | null }[]

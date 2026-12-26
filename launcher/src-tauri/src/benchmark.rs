@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -34,7 +34,9 @@ const PACKAGE_URL: &str =
 
 /// GitHub serves release files from here, under the number of VIrage's repository.
 fn package_redirect(url: &str) -> bool {
-    url.starts_with("https://release-assets.githubusercontent.com/github-production-release-asset/1479997384/")
+    url.starts_with(
+        "https://release-assets.githubusercontent.com/github-production-release-asset/1479997384/",
+    )
 }
 
 #[test]
@@ -140,6 +142,59 @@ struct Metadata {
     vodka: String,
     virage: String,
     adapter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host: Option<HostSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resources: Option<ResourceSummary>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostSnapshot {
+    os: String,
+    processor: Option<String>,
+    logical_processors: usize,
+    gpu: Option<String>,
+    gpu_driver: Option<String>,
+    gpu_vram_bytes: Option<usize>,
+}
+
+/// Coarse system and benchmark-process telemetry, sampled once per second.
+/// Missing GPU counters stay null because DXGI can decline them on some drivers.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResourceSummary {
+    samples: usize,
+    system_cpu_avg_pct: Option<f64>,
+    system_cpu_peak_pct: Option<f64>,
+    game_cpu_avg_pct: Option<f64>,
+    game_cpu_peak_pct: Option<f64>,
+    system_ram_peak_bytes: Option<u64>,
+    system_ram_total_bytes: Option<u64>,
+    process_tree_ram_peak_bytes: Option<u64>,
+    vram_peak_bytes: Option<u64>,
+    vram_budget_bytes: Option<u64>,
+    shared_gpu_peak_bytes: Option<u64>,
+    shared_gpu_budget_bytes: Option<u64>,
+    process_read_bytes: Option<u64>,
+    process_write_bytes: Option<u64>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct ResourceSample {
+    elapsed_ms: u64,
+    qpc_ns: Option<u64>,
+    system_cpu_pct: Option<f64>,
+    game_cpu_pct: Option<f64>,
+    system_ram_used_bytes: Option<u64>,
+    system_ram_total_bytes: Option<u64>,
+    process_tree_peak_ram_bytes: Option<u64>,
+    vram_used_bytes: Option<u64>,
+    vram_budget_bytes: Option<u64>,
+    shared_gpu_used_bytes: Option<u64>,
+    shared_gpu_budget_bytes: Option<u64>,
+    process_read_bytes: Option<u64>,
+    process_write_bytes: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -550,7 +605,11 @@ fn port_args(play: &Command) -> Vec<String> {
 }
 
 #[cfg(windows)]
-fn supervise(mut command: Command, cancel: &CancellationToken) -> Result<()> {
+fn supervise(
+    mut command: Command,
+    cancel: &CancellationToken,
+    dir: &Path,
+) -> Result<ResourceSummary> {
     use std::{
         mem::size_of_val,
         os::windows::{
@@ -615,17 +674,330 @@ fn supervise(mut command: Command, cancel: &CancellationToken) -> Result<()> {
         "Resuming VIrage: {}",
         std::io::Error::last_os_error()
     );
+    let mut metrics = ResourceSampler::new();
+    let mut exit_status = None;
+    let mut cancelled = false;
     loop {
+        if metrics.due() {
+            metrics.sample(handle);
+        }
         if cancel.is_cancelled() {
+            metrics.sample(handle);
             drop(job);
             child.wait()?;
-            return Ok(());
+            cancelled = true;
+            break;
         }
         if let Some(status) = child.try_wait()? {
-            ensure!(status.success(), "VIrage failed ({status})");
-            return Ok(());
+            exit_status = Some(status);
+            break;
         }
         thread::sleep(Duration::from_millis(150));
+    }
+    if !cancelled {
+        metrics.sample(handle);
+    }
+    let report = metrics.finish();
+    let mut bytes = serde_json::to_vec_pretty(&report)?;
+    bytes.push(b'\n');
+    settings::atomic_write(&dir.join("resources.json"), &bytes)?;
+    if let Some(status) = exit_status {
+        ensure!(status.success(), "VIrage failed ({status})");
+    }
+    Ok(report.summary)
+}
+
+#[cfg(windows)]
+#[derive(Deserialize, Serialize)]
+struct ResourceReport {
+    schema: u8,
+    summary: ResourceSummary,
+    samples: Vec<ResourceSample>,
+}
+
+#[cfg(windows)]
+struct ResourceSampler {
+    started: Instant,
+    previous_sample: Instant,
+    previous_system: Option<(u64, u64, u64)>,
+    previous_job_cpu: Option<u64>,
+    adapter: Option<windows::Win32::Graphics::Dxgi::IDXGIAdapter3>,
+    samples: Vec<ResourceSample>,
+}
+
+#[cfg(windows)]
+impl ResourceSampler {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            previous_sample: Instant::now() - Duration::from_secs(2),
+            previous_system: system_times(),
+            previous_job_cpu: None,
+            adapter: video_adapter(),
+            samples: Vec::new(),
+        }
+    }
+
+    fn due(&self) -> bool {
+        self.previous_sample.elapsed() >= Duration::from_secs(1)
+    }
+
+    fn sample(&mut self, job: windows::Win32::Foundation::HANDLE) {
+        use windows::Win32::{
+            Graphics::Dxgi::{
+                DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
+                DXGI_QUERY_VIDEO_MEMORY_INFO,
+            },
+            System::{
+                JobObjects::{
+                    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+                    JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION,
+                    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+                    JobObjectBasicAndIoAccountingInformation, JobObjectExtendedLimitInformation,
+                    QueryInformationJobObject,
+                },
+                SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+            },
+        };
+
+        let elapsed = self.started.elapsed();
+        let mut memory = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: Win32 fills the correctly sized memory structure.
+        let (ram_used, ram_total) = if unsafe { GlobalMemoryStatusEx(&mut memory) }.is_ok() {
+            (
+                Some(memory.ullTotalPhys.saturating_sub(memory.ullAvailPhys)),
+                Some(memory.ullTotalPhys),
+            )
+        } else {
+            (None, None)
+        };
+
+        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: the job handle is live until supervise returns and the output is sized.
+        let job_cpu = unsafe {
+            QueryInformationJobObject(
+                Some(job),
+                JobObjectBasicAccountingInformation,
+                (&mut accounting as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                None,
+            )
+        }
+        .ok()
+        .map(|_| {
+            accounting
+                .TotalUserTime
+                .saturating_add(accounting.TotalKernelTime)
+                .max(0) as u64
+        });
+        let game_cpu_pct = job_cpu.and_then(|current| {
+            let previous = self.previous_job_cpu.replace(current)?;
+            let seconds = self.previous_sample.elapsed().as_secs_f64();
+            (seconds > 0.0).then_some(
+                (current.saturating_sub(previous) as f64 / 10_000_000.0) / seconds * 100.0,
+            )
+        });
+
+        let mut extended = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        // SAFETY: the job handle is live and the output buffer matches the requested class.
+        let process_tree_peak_ram = unsafe {
+            QueryInformationJobObject(
+                Some(job),
+                JobObjectExtendedLimitInformation,
+                (&mut extended as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                None,
+            )
+        }
+        .ok()
+        .map(|_| extended.PeakJobMemoryUsed as u64);
+
+        let mut io = JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION::default();
+        // SAFETY: the job handle is live and the output buffer is correctly sized.
+        let (process_read_bytes, process_write_bytes) = unsafe {
+            QueryInformationJobObject(
+                Some(job),
+                JobObjectBasicAndIoAccountingInformation,
+                (&mut io as *mut JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION).cast(),
+                std::mem::size_of::<JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION>() as u32,
+                None,
+            )
+        }
+        .ok()
+        .map_or((None, None), |_| {
+            (
+                Some(io.IoInfo.ReadTransferCount),
+                Some(io.IoInfo.WriteTransferCount),
+            )
+        });
+
+        let (vram, vram_budget, shared, shared_budget) =
+            self.adapter
+                .as_ref()
+                .map_or((None, None, None, None), |adapter| {
+                    let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+                    let mut non_local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+                    // SAFETY: DXGI fills valid output structures for adapter node zero.
+                    let local_ok = unsafe {
+                        adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local)
+                    }
+                    .is_ok();
+                    // SAFETY: as above, for the non-local segment.
+                    let shared_ok = unsafe {
+                        adapter.QueryVideoMemoryInfo(
+                            0,
+                            DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
+                            &mut non_local,
+                        )
+                    }
+                    .is_ok();
+                    (
+                        local_ok.then_some(local.CurrentUsage),
+                        local_ok.then_some(local.Budget),
+                        shared_ok.then_some(non_local.CurrentUsage),
+                        shared_ok.then_some(non_local.Budget),
+                    )
+                });
+
+        self.samples.push(ResourceSample {
+            elapsed_ms: elapsed.as_millis().min(u64::MAX as u128) as u64,
+            qpc_ns: qpc_nanoseconds(),
+            system_cpu_pct: system_cpu_pct(&mut self.previous_system),
+            game_cpu_pct,
+            system_ram_used_bytes: ram_used,
+            system_ram_total_bytes: ram_total,
+            process_tree_peak_ram_bytes: process_tree_peak_ram,
+            vram_used_bytes: vram,
+            vram_budget_bytes: vram_budget,
+            shared_gpu_used_bytes: shared,
+            shared_gpu_budget_bytes: shared_budget,
+            process_read_bytes,
+            process_write_bytes,
+        });
+        self.previous_sample = Instant::now();
+    }
+
+    fn finish(self) -> ResourceReport {
+        fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
+            let values: Vec<_> = values.filter(|value| value.is_finite()).collect();
+            (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+        }
+        fn peak(values: impl Iterator<Item = u64>) -> Option<u64> {
+            values.max()
+        }
+        let summary = ResourceSummary {
+            samples: self.samples.len(),
+            system_cpu_avg_pct: mean(self.samples.iter().filter_map(|s| s.system_cpu_pct)),
+            system_cpu_peak_pct: self
+                .samples
+                .iter()
+                .filter_map(|s| s.system_cpu_pct)
+                .reduce(f64::max),
+            game_cpu_avg_pct: mean(self.samples.iter().filter_map(|s| s.game_cpu_pct)),
+            game_cpu_peak_pct: self
+                .samples
+                .iter()
+                .filter_map(|s| s.game_cpu_pct)
+                .reduce(f64::max),
+            system_ram_peak_bytes: peak(
+                self.samples.iter().filter_map(|s| s.system_ram_used_bytes),
+            ),
+            system_ram_total_bytes: self.samples.iter().find_map(|s| s.system_ram_total_bytes),
+            process_tree_ram_peak_bytes: peak(
+                self.samples
+                    .iter()
+                    .filter_map(|s| s.process_tree_peak_ram_bytes),
+            ),
+            vram_peak_bytes: peak(self.samples.iter().filter_map(|s| s.vram_used_bytes)),
+            vram_budget_bytes: self.samples.iter().find_map(|s| s.vram_budget_bytes),
+            shared_gpu_peak_bytes: peak(
+                self.samples.iter().filter_map(|s| s.shared_gpu_used_bytes),
+            ),
+            shared_gpu_budget_bytes: self.samples.iter().find_map(|s| s.shared_gpu_budget_bytes),
+            process_read_bytes: peak(self.samples.iter().filter_map(|s| s.process_read_bytes)),
+            process_write_bytes: peak(self.samples.iter().filter_map(|s| s.process_write_bytes)),
+        };
+        ResourceReport {
+            schema: 1,
+            summary,
+            samples: self.samples,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn filetime(value: windows::Win32::Foundation::FILETIME) -> u64 {
+    (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime)
+}
+
+#[cfg(windows)]
+fn qpc_nanoseconds() -> Option<u64> {
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    let mut counter = 0i64;
+    let mut frequency = 0i64;
+    // SAFETY: Win32 fills the two counter values.
+    unsafe { QueryPerformanceCounter(&mut counter) }.ok()?;
+    // SAFETY: Win32 fills the monotonic counter frequency.
+    unsafe { QueryPerformanceFrequency(&mut frequency) }.ok()?;
+    (counter >= 0 && frequency > 0)
+        .then_some((counter as u128 * 1_000_000_000 / frequency as u128) as u64)
+}
+
+#[cfg(windows)]
+fn system_times() -> Option<(u64, u64, u64)> {
+    use windows::Win32::{Foundation::FILETIME, System::Threading::GetSystemTimes};
+    let mut idle = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: Win32 writes all three FILETIME outputs.
+    unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }
+        .ok()
+        .map(|_| (filetime(idle), filetime(kernel), filetime(user)))
+}
+
+#[cfg(windows)]
+fn system_cpu_pct(previous: &mut Option<(u64, u64, u64)>) -> Option<f64> {
+    let current = system_times()?;
+    let old = previous.replace(current)?;
+    let idle = current.0.saturating_sub(old.0);
+    let total = current
+        .1
+        .saturating_sub(old.1)
+        .saturating_add(current.2.saturating_sub(old.2));
+    (total > 0).then_some((1.0 - idle as f64 / total as f64).clamp(0.0, 1.0) * 100.0)
+}
+
+#[cfg(windows)]
+fn video_adapter() -> Option<windows::Win32::Graphics::Dxgi::IDXGIAdapter3> {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+        IDXGIAdapter1, IDXGIAdapter3, IDXGIFactory1, IDXGIFactory6,
+    };
+    use windows::core::Interface;
+    // SAFETY: DXGI factory and adapter interfaces are owned COM references.
+    unsafe {
+        let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
+        let preferred = factory.cast::<IDXGIFactory6>().ok();
+        for index in 0..16 {
+            let adapter = match &preferred {
+                Some(factory) => factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
+                    index,
+                    DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                ),
+                None => factory.EnumAdapters1(index),
+            }
+            .ok()?;
+            if adapter.GetDesc1().ok()?.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            if let Ok(adapter) = adapter.cast::<IDXGIAdapter3>() {
+                return Some(adapter);
+            }
+        }
+        None
     }
 }
 
@@ -637,7 +1009,9 @@ fn execute_run(
     meta: &mut Metadata,
 ) -> Result<()> {
     write_metadata(dir, meta)?;
-    let result = supervise(runner, cancel);
+    let result = supervise(runner, cancel, dir);
+    meta.resources =
+        read_json::<ResourceReport>(&dir.join("resources.json")).map(|report| report.summary);
     // Preflight failures can have a reason without complete track or pass data.
     let saved = report::<Outcome>(dir);
     meta.duration = Some(now().saturating_sub(meta.started));
@@ -726,7 +1100,16 @@ pub fn run(
         "VIrage track is missing: {}",
         track.display()
     );
-    let adapter = crate::hardware::detect().gpu;
+    let hardware = crate::hardware::detect();
+    let adapter = hardware.gpu.clone();
+    let host = HostSnapshot {
+        os: hardware.os,
+        processor: std::env::var("PROCESSOR_IDENTIFIER").ok(),
+        logical_processors: hardware.logical_cores,
+        gpu: hardware.gpu,
+        gpu_driver: hardware.driver_version.or(hardware.driver),
+        gpu_vram_bytes: hardware.vram_bytes,
+    };
     let history = base.join("benchmarks");
     fs::create_dir_all(&history)?;
     let scratch = tempfile::tempdir_in(base)?;
@@ -802,6 +1185,8 @@ pub fn run(
                 vodka: crate::updater::CURRENT_VERSION.to_owned(),
                 virage: VERSION.to_owned(),
                 adapter: adapter.clone(),
+                host: Some(host.clone()),
+                resources: None,
             };
             execute_run(runner, cancel, &dir, &mut meta)?;
             if meta.warmup {
@@ -920,6 +1305,8 @@ mod tests {
                     vodka: "test".into(),
                     virage: VERSION.into(),
                     adapter: None,
+                    host: None,
+                    resources: None,
                 };
                 let mut runner = Command::new("cmd.exe");
                 runner.args(["/C", "exit", "1"]);
@@ -992,6 +1379,8 @@ mod tests {
                     vodka: "test".into(),
                     virage: VERSION.into(),
                     adapter: None,
+                    host: None,
+                    resources: None,
                 };
                 execute_run(runner, &control.reset(), &dir, &mut meta)?;
             }
@@ -1125,6 +1514,8 @@ mod tests {
             vodka: "test".into(),
             virage: VERSION.into(),
             adapter: None,
+            host: None,
+            resources: None,
         };
         let mut runner = Command::new("cmd.exe");
         runner.args(["/C", "exit", "1"]);
@@ -1216,10 +1607,17 @@ mod tests {
     #[ignore = "Downloads VIrage from GitHub"]
     fn the_published_package_installs() {
         let base = tempfile::tempdir().unwrap();
-        let installed = install(base.path(), &CancellationToken::new()).unwrap().unwrap();
+        let installed = install(base.path(), &CancellationToken::new())
+            .unwrap()
+            .unwrap();
         assert!(complete(&installed));
         for track in TRACKS {
-            assert!(["tracks", "tracks/zones"].iter().any(|dir| installed.join(dir).join(format!("{track}.toml")).is_file()), "{track}");
+            assert!(
+                ["tracks", "tracks/zones"]
+                    .iter()
+                    .any(|dir| installed.join(dir).join(format!("{track}.toml")).is_file()),
+                "{track}"
+            );
         }
     }
 }

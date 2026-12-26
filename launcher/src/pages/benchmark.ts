@@ -8,7 +8,7 @@ import { confirmAction } from '../confirm'
 import { icons } from '../controls'
 import { flushPendingWrites } from '../flush'
 import { getLanguage, t } from '../i18n'
-import { el, formatChoiceLabel, isBusyProcess, resolutionOptions, tx } from '../render'
+import { el, formatBytes, formatChoiceLabel, isBusyProcess, resolutionOptions, tx } from '../render'
 import { shadersReady } from '../preparation'
 import { state } from '../state'
 import { esc } from '../ui'
@@ -268,6 +268,7 @@ function renderOptions(disabled: boolean): string {
       ${switchRow('warmup', 'Warm-up run', page.warmup, disabled)}
       ${switchRow('uncapped', 'Uncapped frame rate', page.uncapped, disabled)}
       <p class="setting-desc">${tx('Frame generation is always off: VIrage measures rendered frames only.')}</p>
+      <p class="setting-desc">${tx('The launcher records one-second CPU, RAM, GPU-memory and process I/O samples. Detailed samples are saved with each run.')}</p>
     </div>
   </section>`
 }
@@ -348,12 +349,39 @@ function renderDetail(run: BenchmarkRun): string {
           <td>${pass.summary ? number(pass.summary.frametime_p99_ms) : '—'}</td></tr>`).join('')}</tbody>
       </table>`
     : ''
+  const resources = run.resources
+  const hostFacts: [string, string | null][] = run.host ? [
+    ['Operating system', run.host.os],
+    ['Processor', run.host.processor],
+    ['Logical processors', number(run.host.logicalProcessors)],
+    ['Graphics card', run.host.gpu],
+    ['Graphics driver', run.host.gpuDriver],
+    ['Dedicated VRAM', run.host.gpuVramBytes == null ? null : formatBytes(run.host.gpuVramBytes)],
+  ].filter(([, value]) => value !== null) as [string, string | null][] : []
+  const percent = (value: number | null | undefined) => value == null ? null : `${number(value)}%`
+  const bytes = (value: number | null | undefined) => value == null ? null : formatBytes(value)
+  const resourceFacts: [string, string | null][] = resources ? [
+    ['Telemetry samples', number(resources.samples)],
+    ['System CPU average / peak', [percent(resources.systemCpuAvgPct), percent(resources.systemCpuPeakPct)].filter(Boolean).join(' / ') || null],
+    ['Benchmark CPU average / peak (100% = one core)', [percent(resources.gameCpuAvgPct), percent(resources.gameCpuPeakPct)].filter(Boolean).join(' / ') || null],
+    ['System RAM peak / total', [bytes(resources.systemRamPeakBytes), bytes(resources.systemRamTotalBytes)].filter(Boolean).join(' / ') || null],
+    ['Benchmark process tree peak RAM', bytes(resources.processTreeRamPeakBytes)],
+    ['GPU adapter VRAM peak / budget', [bytes(resources.vramPeakBytes), bytes(resources.vramBudgetBytes)].filter(Boolean).join(' / ') || null],
+    ['GPU shared memory peak / budget', [bytes(resources.sharedGpuPeakBytes), bytes(resources.sharedGpuBudgetBytes)].filter(Boolean).join(' / ') || null],
+    ['Benchmark process tree read / write', [bytes(resources.processReadBytes), bytes(resources.processWriteBytes)].filter(Boolean).join(' / ') || null],
+  ].filter(([, value]) => value !== null) as [string, string | null][] : []
+  const resourceDetails = resourceFacts.length
+    ? `<h3>${tx('Resource diagnostics')}</h3>${hostFacts.length ? `<dl class="bench-facts">${hostFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl>` : ''}<dl class="bench-facts">${resourceFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl><p class="setting-desc">${tx('One-second samples are saved in resources.json in the run folder. GPU memory is adapter-wide; process-tree RAM and CPU include the launcher benchmark runner, runtime and game.')}</p>`
+    : hostFacts.length
+      ? `<h3>${tx('System snapshot')}</h3><dl class="bench-facts">${hostFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl>`
+    : ''
   return `<tr class="bench-detail" id="bench-run-${esc(run.id)}"><td colspan="7"><div class="bench-detail-body">
     <p>${esc(run.adapter ?? t('Unknown graphics card'))} · VIdra ${esc(run.vodka)} · VIrage ${esc(run.virage)}</p>
     ${run.duration !== null ? `<p>${tx('Duration: {0} s', run.duration)}</p>` : ''}
     ${run.message ? `<p class="bench-error">${esc(backendText(run.message))}</p>` : ''}
     <dl class="bench-facts">${SAVED.map(([key, label]) => `<dt>${tx(label)}</dt><dd>${run.settings[key] ? esc(displayValue(key, run.settings[key])) : '—'}</dd>`).join('')}</dl>
     ${passes}
+    ${resourceDetails}
     <div class="bench-actions">
       <button type="button" class="btn sm" data-bench-folder="${esc(run.id)}">${tx('Open folder')}</button>
       <button type="button" class="btn sm ghost" data-bench-delete="${esc(run.id)}"${active() ? ' disabled' : ''}>${tx('Delete')}</button>
