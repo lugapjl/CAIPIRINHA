@@ -88,7 +88,7 @@ test('CPU, memory and streaming options are independent and scoring checks actua
   })
   const html = renderBenchmark()
   assert.match(html, /data-bench-translators[^>]*>\s*<option value="0" selected>/)
-  for (const key of ['adaptiveSteal', 'adaptivePool', 'storageReuse']) {
+  for (const key of ['longFirst', 'adaptiveSteal', 'adaptivePool', 'storageReuse']) {
     assert.match(html, new RegExp(`data-bench-switch="${key}"`))
     assert.doesNotMatch(html, new RegExp(`data-bench-switch="${key}"[^>]* checked`))
   }
@@ -97,6 +97,10 @@ test('CPU, memory and streaming options are independent and scoring checks actua
   await start()
   assert.equal(request.translators, 5)
   assert.equal(request.adaptiveSteal, true)
+  assert.equal(request.longFirst, false)
+  onChange({ target: { dataset: { benchSwitch: 'longFirst' }, checked: true }, stopPropagation() {} })
+  await start()
+  assert.equal(request.longFirst, true)
   assert.equal(request.adaptivePool, false)
   assert.equal(request.storageReuse, false)
   const run = {
@@ -106,6 +110,10 @@ test('CPU, memory and streaming options are independent and scoring checks actua
     resources: { translatorTarget: 5, translatorsStarted: 5, smallBatchEnabled: false, criticalLimitMb: 128,
       adaptiveSteal: true, adaptivePool: false, storageReuse: false },
   }
+  assert.equal(comparable(run), true)
+  run.settings.long_first = '1'
+  assert.equal(comparable(run), false)
+  run.resources.longFirst = true
   assert.equal(comparable(run), true)
   run.resources.translatorsStarted = 4
   assert.equal(comparable(run), false)
@@ -118,6 +126,36 @@ test('CPU, memory and streaming options are independent and scoring checks actua
   run.resources.storageReuse = false
   run.settings.trace_cpu = '1'
   assert.equal(comparable(run), false)
+})
+
+test('Automatic comparison needs a selection, keeps tracing separate and sends chosen switches', async () => {
+  let request
+  const { renderBenchmark, page, start, onChange } = fixture({
+    startBenchmark: async (_config, options) => { request = options },
+  })
+  const toggle = (benchSwitch, checked) => onChange({
+    target: { dataset: { benchSwitch }, checked }, stopPropagation() {},
+  })
+  toggle('compareExperiments', true)
+  assert.match(renderBenchmark(), /data-bench-start disabled/)
+  assert.match(renderBenchmark(), /data-bench-switch="traceCpu"[^>]* disabled/)
+  assert.doesNotMatch(renderBenchmark(), /data-bench-add/)
+  await start()
+  assert.equal(request, undefined)
+  toggle('tableMask', true)
+  toggle('longFirst', true)
+  assert.doesNotMatch(renderBenchmark(), /data-bench-start disabled/)
+  await start()
+  assert.equal(request.compareExperiments, true)
+  assert.equal(request.tableMask, true)
+  assert.equal(request.longFirst, true)
+  assert.equal(request.traceCpu, false)
+  toggle('compareExperiments', false)
+  toggle('traceCpu', true)
+  assert.match(renderBenchmark(), /data-bench-switch="compareExperiments"[^>]* disabled/)
+  toggle('traceCpu', false)
+  page.variants.push({ resolution: 'current', profile: 'current', upscaler: 'current', upscalerMode: 'current', textureDetail: 'current' })
+  assert.match(renderBenchmark(), /data-bench-switch="compareExperiments"[^>]* disabled/)
 })
 
 test('Start waits for pending settings and aborts on write failure or Stop', async () => {

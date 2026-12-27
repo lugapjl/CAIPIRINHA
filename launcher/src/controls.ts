@@ -79,6 +79,7 @@ export interface LaunchFieldMeta {
 }
 
 const pairChoices = (...values: string[]): [string, string][] => values.map(v => [v, v])
+const playExperimentChoices: [string, string][] = [['default', 'Default'], ['on', 'On'], ['off', 'Off']]
 
 export const launchFields: LaunchFieldMeta[] = [
   {
@@ -281,6 +282,48 @@ export const launchFields: LaunchFieldMeta[] = [
     description: 'CPU threads for rendering. Leave on Auto unless testing.',
     control: 'select',
     choices: [['0', 'Auto'], ...pairChoices('5', '6', '7', '8')],
+  },
+  {
+    key: 'playTranslators',
+    label: 'Command translation threads',
+    description: 'Applies on the next game launch. Default keeps manual overrides. Benchmarks use their own settings.',
+    control: 'select',
+    choices: [['default', 'Default'], ['0', 'Automatic'], ...pairChoices('4', '5', '6')],
+  },
+  {
+    key: 'playLongFirst',
+    label: 'Long lists first',
+    description: 'Start translating long command lists sooner.',
+    control: 'select',
+    choices: playExperimentChoices,
+  },
+  {
+    key: 'playAdaptiveSteal',
+    label: 'Adaptive CPU',
+    description: 'Translate short tasks while other threads wake up.',
+    control: 'select',
+    choices: playExperimentChoices,
+  },
+  {
+    key: 'playTableMask',
+    label: 'Descriptor table mask',
+    description: 'Skip empty slots when checking temporary descriptor tables.',
+    control: 'select',
+    choices: playExperimentChoices,
+  },
+  {
+    key: 'playAdaptivePool',
+    label: 'Adaptive RAM',
+    description: 'Release idle read buffers during critical memory pressure.',
+    control: 'select',
+    choices: playExperimentChoices,
+  },
+  {
+    key: 'playStorageReuse',
+    label: 'Streaming reuse',
+    description: 'Reuse decompression allocations while loading game data.',
+    control: 'select',
+    choices: playExperimentChoices,
   },
   {
     key: 'dlssPreset',
@@ -753,6 +796,12 @@ export const advancedEngineFields: string[] = [
   'gpuCrashDiagnostics',
   'gpuCrashAuto',
   'subrenderWorkers',
+  'playTranslators',
+  'playLongFirst',
+  'playAdaptiveSteal',
+  'playTableMask',
+  'playAdaptivePool',
+  'playStorageReuse',
   'mipBias',
   'streamBudget',
   'cardBudget',

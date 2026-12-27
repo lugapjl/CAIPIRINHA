@@ -67,6 +67,9 @@ const page = {
   uncapped: true,
   translators: 0,
   adaptiveSteal: false,
+  longFirst: false,
+  tableMask: false,
+  compareExperiments: false,
   adaptivePool: false,
   storageReuse: false,
   smallBatch: false,
@@ -125,7 +128,13 @@ function active(): boolean {
 // an unprepared cache triggers during the flight.
 const SHADERS_FIRST = 'Prepare shaders before benchmarking: otherwise VIrage measures shader compilation, not the game.'
 
+function experimentCount(): number {
+  return [page.longFirst, page.tableMask, page.adaptiveSteal, page.smallBatch,
+    page.adaptivePool, page.lowMemory, page.storageReuse].filter(Boolean).length
+}
+
 function blocked(): string {
+  if (page.compareExperiments && !experimentCount()) return t('Select at least one experiment.')
   if (!state.config.paths.gameDir || !state.config.paths.larpExe || !state.config.paths.dataDir) {
     return t('Choose the game, VIdra and data folders in Settings first.')
   }
@@ -197,6 +206,8 @@ function experiment(run: BenchmarkRun): string {
   }
   if (s.thin_small_batch === '1') tags.push(t('Small command batches'))
   if (s.adaptive_steal === '1') tags.push(t('Adaptive CPU'))
+  if (s.long_first === '1') tags.push(t('Long lists first'))
+  if (s.table_mask === '1') tags.push(t('Descriptor table mask'))
   if (s.critical_pool_mb === '64') tags.push('64 MiB')
   if (s.adaptive_pool === '1') tags.push(t('Adaptive RAM'))
   if (s.storage_reuse === '1') tags.push(t('Streaming reuse'))
@@ -216,6 +227,8 @@ function exclusion(run: BenchmarkRun): string | undefined {
     !r.translatorsStarted || r.translatorsStarted !== r.translatorTarget ||
     (s.translators !== '0' && r.translatorsStarted !== Number(s.translators)) ||
     r.adaptiveSteal !== (s.adaptive_steal === '1') ||
+    (s.long_first != null && r.longFirst !== (s.long_first === '1')) ||
+    (s.table_mask != null && r.tableMask !== (s.table_mask === '1')) ||
     r.adaptivePool !== (s.adaptive_pool === '1') ||
     r.storageReuse !== (s.storage_reuse === '1')
   )) return 'Runtime settings could not be confirmed.'
@@ -255,6 +268,12 @@ function reportRuns(): Measured[] | undefined {
 
 function mean(values: number[]): number {
   return values.reduce((sum, value) => sum + value, 0) / values.length
+}
+
+function median(values: number[]): number {
+  values.sort((a, b) => a - b)
+  const mid = Math.floor(values.length / 2)
+  return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2
 }
 
 function chevron(open: boolean): string {
@@ -310,6 +329,11 @@ function renderOptions(disabled: boolean): string {
       </div>
       ${switchRow('warmup', 'Warm-up run', page.warmup, disabled)}
       ${switchRow('uncapped', 'Uncapped frame rate', page.uncapped, disabled)}
+      ${switchRow('compareExperiments', 'Compare experiments automatically', page.compareExperiments, disabled || page.traceCpu || page.variants.length > 0)}
+      ${page.compareExperiments
+        ? `<p class="setting-desc">${tx('The control and each selected experiment run separately in rotating order. Planned runs including warm-ups: {0}.', (experimentCount() + 1) * (page.repeats + Number(page.warmup)))}</p>
+           <p class="setting-desc">${tx('One retry per Windows counter timeout. Open the latest run for Comparacao.md.')}</p>`
+        : page.traceCpu || page.variants.length ? `<p class="setting-desc">${tx('Automatic comparison requires tracing off and no graphics variants.')}</p>` : ''}
       <div class="setting-row">
         <label class="setting-label" for="bench-translators">${tx('Command translation threads')}</label>
         <div class="select-wrap">
@@ -319,12 +343,14 @@ function renderOptions(disabled: boolean): string {
           <span class="select-chevron">${icons.chevron}</span>
         </div>
       </div>
+      ${switchRow('longFirst', 'CPU · start translating long command lists earlier', page.longFirst, disabled)}
+      ${switchRow('tableMask', 'CPU · skip unused descriptor slots', page.tableMask, disabled)}
       ${switchRow('adaptiveSteal', 'CPU · translate short tasks while workers wake up', page.adaptiveSteal, disabled)}
       ${switchRow('smallBatch', 'CPU experiment · small command batches', page.smallBatch, disabled)}
       ${switchRow('adaptivePool', 'RAM · release idle buffers under critical pressure', page.adaptivePool, disabled)}
       ${switchRow('lowMemory', 'RAM experiment · 64 MiB cache under critical pressure', page.lowMemory, disabled)}
       ${switchRow('storageReuse', 'Streaming · reuse decompression buffers', page.storageReuse, disabled)}
-      ${switchRow('traceCpu', 'Trace CPU threads and slow submissions', page.traceCpu, disabled)}
+      ${switchRow('traceCpu', 'Trace CPU threads and slow submissions', page.traceCpu, disabled || page.compareExperiments)}
       ${page.traceCpu ? `<p class="setting-desc">${tx('CPU tracing is for diagnosis only.')}</p>` : ''}
       <p class="setting-desc">${tx('Frame generation is always off: VIrage measures rendered frames only.')}</p>
       <p class="setting-desc">${tx('These switches apply only to benchmarks. Each run saves a VIdra.md report in its folder.')}</p>
@@ -378,19 +404,24 @@ function renderVariants(disabled: boolean): string {
 }
 
 function renderLatest(): string {
-  const batch = page.history.runs.find(run => !run.warmup)?.batch
+  const newest = page.history.runs[0]
+  const auto = newest?.settings.auto_compare === '1'
+  const batch = auto ? newest.batch : page.history.runs.find(run => !run.warmup)?.batch
+  const aggregate = auto ? median : mean
   const latest = page.history.runs.filter(comparable).filter(run => run.batch === batch)
   const groups = [...new Set(latest.map(run => run.variant))].sort((a, b) => a - b)
   if (!groups.length) return ''
   const rows = groups.map(id => {
     const runs = latest.filter(run => run.variant === id)
-    return `<tr><th scope="row">${esc(variantName(id))}</th><td>${runs.length}</td>
-      <td>${number(mean(runs.map(run => run.summary.fps_mean)))}</td>
-      <td>${number(mean(runs.map(run => run.summary.frametime_p95_ms)))}</td>
-      <td>${number(mean(runs.map(run => run.summary.frametime_p99_ms)))}</td></tr>`
+    const label = auto ? (id === 0 ? t('Control run') : experiment(runs[0]).replace(/^ · /, '')) : variantName(id)
+    return `<tr><th scope="row">${esc(label)}</th><td>${runs.length}</td>
+      <td>${number(aggregate(runs.map(run => run.summary.fps_mean)))}</td>
+      <td>${number(aggregate(runs.map(run => run.summary.frametime_p95_ms)))}</td>
+      <td>${number(aggregate(runs.map(run => run.summary.frametime_p99_ms)))}</td></tr>`
   }).join('')
   return `<section class="card">
-    <div class="card-head"><h2 class="card-title">${tx('Latest series')}</h2></div>
+    <div class="card-head"><h2 class="card-title">${tx(auto ? 'Latest series · medians' : 'Latest series')}</h2>
+      ${auto && !active() ? `<button type="button" class="btn sm" data-bench-folder="${esc(newest.id)}">${tx('Open comparison folder')}</button>` : ''}</div>
     <div class="bench-table-wrap"><table class="bench-table">
       <thead><tr><th>${tx('Configuration')}</th><th>${tx('Runs')}</th><th>FPS</th><th>p95 (ms)</th><th>p99 (ms)</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -433,6 +464,8 @@ function renderDetail(run: BenchmarkRun): string {
     ['Small command batches', resources.smallBatchEnabled == null ? null : t(resources.smallBatchEnabled ? 'On' : 'Off')],
     ['Command translation threads', count(resources.translatorsStarted)],
     ['Short tasks claimed early', count(resources.adaptiveClaims)],
+    ['Long lists started early', count(resources.longListPicks)],
+    ['Descriptor slots skipped', count(resources.tableSlotsSkipped)],
     ['Memory released early', bytes(resources.adaptiveRetiredBytes)],
     ['Game page faults (includes soft faults)', count(resources.pageFaults)],
     ['Streaming source reads', bytes(resources.storageReadBytes)],
@@ -532,7 +565,7 @@ function renderBenchmark(): string {
        <button type="button" class="btn" data-bench-stop${page.stopping ? ' disabled' : ''}>${icons.stop}${tx('Stop')}</button>`
     : `<button type="button" class="btn primary" data-bench-start${reason ? ' disabled' : ''}>${icons.play}${tx('Start benchmark')}</button>`
   const status = renderStatus(reason, busy)
-  const options = renderOptions(busy) + renderVariants(busy)
+  const options = renderOptions(busy) + (page.compareExperiments ? '' : renderVariants(busy))
   const version = page.history.virageVersion
   const brand = version ? `VIrage ${esc(version)}` : 'VIrage'
   return `<div class="runtimes-stack bench-page">
@@ -564,6 +597,9 @@ async function start(): Promise<void> {
       uncapped: page.uncapped,
       translators: page.translators,
       adaptiveSteal: page.adaptiveSteal,
+      longFirst: page.longFirst,
+      compareExperiments: page.compareExperiments,
+      tableMask: page.tableMask,
       adaptivePool: page.adaptivePool,
       storageReuse: page.storageReuse,
       smallBatch: page.smallBatch,
@@ -736,6 +772,9 @@ function onChange(event: Event): void {
     else if (data.benchSwitch === 'uncapped') page.uncapped = checked
     else if (data.benchSwitch === 'smallBatch') page.smallBatch = checked
     else if (data.benchSwitch === 'adaptiveSteal') page.adaptiveSteal = checked
+    else if (data.benchSwitch === 'longFirst') page.longFirst = checked
+    else if (data.benchSwitch === 'compareExperiments') page.compareExperiments = checked
+    else if (data.benchSwitch === 'tableMask') page.tableMask = checked
     else if (data.benchSwitch === 'adaptivePool') page.adaptivePool = checked
     else if (data.benchSwitch === 'storageReuse') page.storageReuse = checked
     else if (data.benchSwitch === 'lowMemory') page.lowMemory = checked

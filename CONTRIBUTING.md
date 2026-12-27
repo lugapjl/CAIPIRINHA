@@ -1,4 +1,6 @@
-# Contributing to VODKA
+# Contributing to VIdra
+
+VIdra is an open-source continuation built on top of **VODKA Continued**, which itself continues the original VODKA project by skuza. Contributions to this repository should preserve the upstream attribution and the GPL-3.0-or-later license.
 
 The most useful contribution is a problem you can reproduce and a change someone else can verify. A good report, independent test or confirmation that a bug is fixed on the latest release can save as much review time as a patch.
 

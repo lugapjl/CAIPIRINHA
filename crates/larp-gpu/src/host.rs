@@ -3269,6 +3269,7 @@ fn card_clock_enabled() -> bool {
 
 static STREAM_SAMPLE: OnceLock<fn(u64)> = OnceLock::new();
 pub(crate) static ADAPTIVE_CLAIMS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static LONG_LIST_PICKS: AtomicU64 = AtomicU64::new(0);
 
 /// Associate storage counters with the same QPC timestamp as the GPU sample.
 pub fn on_stream_sample(report: fn(u64)) {
@@ -3293,6 +3294,8 @@ fn benchmark_sample(busy: f64, frames: u32) {
     tracing::info!(
         qpc_ns, frames, queue_busy_pct = busy.is_finite().then_some(busy),
         adaptive_claims = ADAPTIVE_CLAIMS.load(Ordering::Relaxed),
+        long_list_picks = LONG_LIST_PICKS.load(Ordering::Relaxed),
+        table_slots_skipped = crate::draw::table_slots_skipped(),
         read_limit_mb = pool.limit_mb, rejected = pool.limit_rejections,
         pool_hits = pool.hits, pool_misses = pool.misses,
         pool_hits_bytes = pool.hits_bytes, pool_misses_bytes = pool.misses_bytes,

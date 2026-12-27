@@ -55,3 +55,21 @@ node_modules/
 
 # Local Graphify output.
 /graphify-out/
+
+# Local editor and operating-system files.
+.DS_Store
+Thumbs.db
+*.user
+*.suo
+*.swp
+*.orig
+
+# Local environment files. Keep shareable templates such as .env.example.
+.env
+.env.*
+!.env.example
+
+# Benchmark output is machine-specific and may contain game-derived paths.
+/benchmarks/
+/benchmark-output/
+/launcher/src-tauri/benchmarks/

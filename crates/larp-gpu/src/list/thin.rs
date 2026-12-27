@@ -858,6 +858,7 @@ struct ReadyQueue {
     /// Each takes this lock and looks at the queue once more before it sleeps.
     spinning: usize,
     early_large: EarlyLarge,
+    long_first: bool,
 }
 
 /// Shared by all workers, so even concurrent picks alternate under READY.
@@ -870,14 +871,20 @@ enum EarlyLarge {
 
 impl ReadyQueue {
     const fn new() -> Self {
-        Self { queue: VecDeque::new(), idle: 0, spinning: 0, early_large: EarlyLarge::Off }
+        Self { queue: VecDeque::new(), idle: 0, spinning: 0, early_large: EarlyLarge::Off, long_first: false }
     }
 
     /// Adapted from @Anon0ne (#3164). Only inspect atomics here: workers
     /// can already hold a recording's inner lock when they try READY.
     fn pick(&mut self, submitting: bool, by_size: bool) -> Option<Arc<Recording>> {
-        if submitting || !by_size || matches!(self.early_large, EarlyLarge::Off) {
+        if !by_size || matches!(self.early_large, EarlyLarge::Off) || (submitting && !self.long_first) {
             return take_ready(&mut self.queue, submitting, by_size);
+        }
+        // While another submission drains, spare workers normally take FIFO.
+        // First preserve the full-queue search for required work, including
+        // copy/compute priority. Never hold a worker back for a future list.
+        if submitting && let Some(required) = take_required(&mut self.queue, by_size) {
+            return Some(required);
         }
         if matches!(self.early_large, EarlyLarge::Front) || self.queue.len() < 2 {
             self.early_large = EarlyLarge::Scan;
@@ -887,14 +894,22 @@ impl ReadyQueue {
         let mut best = 0;
         let mut front = 0;
         let mut largest = 0;
-        for (i, r) in self.queue.iter().take(8).enumerate() {
+        // Keep the original eight-entry policy for ordinary picks. A deeper
+        // pick must have at least eight chunks left to justify the bypass.
+        // Stop at the first demand and preserve FIFO after every bypass.
+        let depth = if self.long_first { 24 } else { 8 };
+        for (i, r) in self.queue.iter().take(depth).enumerate() {
             if r.demanded() {
-                return self.queue.pop_front();
+                if i < 8 || submitting {
+                    return self.queue.pop_front();
+                }
+                break;
             }
             let words = r.remaining_work();
+            let threshold = if i >= 8 || submitting { 8 * CHUNK as u64 } else { 1536 };
             if i == 0 {
                 front = words;
-            } else if words >= 1536 && words / 2 >= front && words > largest && !r.abandoned.load(Acquire) {
+            } else if words >= threshold && words / 2 >= front && words > largest && !r.abandoned.load(Acquire) {
                 best = i;
                 largest = words;
             }
@@ -903,6 +918,9 @@ impl ReadyQueue {
             return self.queue.pop_front();
         }
         self.early_large = EarlyLarge::Front;
+        if submitting || best >= 8 {
+            crate::host::LONG_LIST_PICKS.fetch_add(1, Relaxed);
+        }
         self.queue.remove(best)
     }
 
@@ -3263,8 +3281,11 @@ fn start() {
     let fast_cores = fast_cores_enabled();
     let by_size = largest_first();
     let early_large = early_large_enabled(by_size, std::env::var("LARP_THIN_EARLY_LARGE").ok().as_deref());
+    let long_first = early_large && is_on(std::env::var("LARP_THIN_LONG_FIRST").ok().as_deref());
     if early_large {
-        held(&READY).early_large = EarlyLarge::Scan;
+        let mut ready = held(&READY);
+        ready.early_large = EarlyLarge::Scan;
+        ready.long_first = long_first;
     }
     let reserve = Reserve::ours();
     // Pool startup runs once and covers even builds that skip the scheduler entirely.
@@ -3406,6 +3427,8 @@ fn start() {
         adaptive_steal = adaptive_steal(),
         trace_us = trace_us(),
         early_large,
+        long_first,
+        table_mask = crate::draw::table_mask(),
         priority = prio_mode.label(),
         priority_hold = priority_hold(),
         tail_boost = tail_boost().is_some(),
@@ -7789,6 +7812,41 @@ mod reserve_tests {
             assert!(Arc::ptr_eq(&ready.queue[0], &large));
             assert_eq!(ready.queue.len(), 3 - usize::from(claim));
         }
+    }
+
+    #[test]
+    fn long_first_advances_deep_work_and_leaves_every_second_pick_fifo() {
+        for submitting in [false, true] {
+            let mut ready = ReadyQueue { early_large: EarlyLarge::Scan, long_first: true, ..ReadyQueue::new() };
+            let jobs: Vec<_> = (0..25).map(|i| backlog(match i {
+                8 => 3071, 12 | 18 => 5000, 24 => 9000, _ => 100,
+            })).collect();
+            ready.queue.extend(jobs.iter().cloned());
+            assert!(Arc::ptr_eq(&ready.pick(submitting, true).unwrap(), &jobs[12]));
+            assert!(Arc::ptr_eq(&ready.pick(submitting, true).unwrap(), &jobs[0]));
+            assert!(Arc::ptr_eq(&ready.pick(submitting, true).unwrap(), &jobs[24]));
+            assert!(Arc::ptr_eq(&ready.pick(submitting, true).unwrap(), &jobs[1]));
+            let left: Vec<_> = ready.queue.iter().map(id).collect();
+            let expected: Vec<_> = jobs.iter().enumerate().filter(|(i, _)| !matches!(*i, 0 | 1 | 12 | 24)).map(|(_, r)| id(r)).collect();
+            assert_eq!(left, expected);
+        }
+    }
+
+    #[test]
+    fn long_first_preserves_demand_abandonment_and_size_guards() {
+        let mut ready = ReadyQueue { early_large: EarlyLarge::Scan, long_first: true, ..ReadyQueue::new() };
+        let jobs: Vec<_> = (0..30).map(|i| backlog(match i {
+            8 => 3071, 9 => 9000, 12 => 5000, _ => 10,
+        })).collect();
+        ready.queue.extend(jobs.iter().cloned());
+        jobs[9].abandoned.store(true, Release);
+        jobs[11].waiters.store(1, Release);
+        jobs[29].required.store(true, Release);
+        assert!(Arc::ptr_eq(&ready.pick(true, true).unwrap(), &jobs[29]));
+        assert!(Arc::ptr_eq(&ready.pick(false, true).unwrap(), &jobs[0]));
+        jobs[11].waiters.store(0, Release);
+        assert!(Arc::ptr_eq(&ready.pick(false, false).unwrap(), &jobs[1]));
+        assert!(Arc::ptr_eq(&ready.pick(true, true).unwrap(), &jobs[12]));
     }
 
     #[test]

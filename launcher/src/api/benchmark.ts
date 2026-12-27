@@ -15,6 +15,10 @@ export interface BenchmarkResourceSummary {
   translatorsStarted?: number | null
   adaptiveSteal?: boolean | null
   adaptiveClaims?: number | null
+  longFirst?: boolean | null
+  longListPicks?: number | null
+  tableMask?: boolean | null
+  tableSlotsSkipped?: number | null
   adaptivePool?: boolean | null
   adaptiveSamples?: number | null
   adaptiveRetiredBytes?: number | null
@@ -99,8 +103,11 @@ export interface BenchmarkOverview {
 }
 
 export interface BenchmarkRequest {
+  compareExperiments: boolean
+  tableMask: boolean
   translators: number
   adaptiveSteal: boolean
+  longFirst: boolean
   adaptivePool: boolean
   storageReuse: boolean
   smallBatch: boolean

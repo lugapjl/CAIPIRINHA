@@ -47,6 +47,12 @@ function saveConfig(flashLabel?: string, edit?: ConfigEdit, retryEdit?: () => Pr
     'autoRuntimes',
     'gpuCrashDiagnostics',
     'gpuCrashAuto',
+    'playTranslators',
+    'playLongFirst',
+    'playAdaptiveSteal',
+    'playTableMask',
+    'playAdaptivePool',
+    'playStorageReuse',
     'gameDisplay',
     'gameDisplayName',
   ])

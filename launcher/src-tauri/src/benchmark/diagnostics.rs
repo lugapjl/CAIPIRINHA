@@ -8,6 +8,8 @@ pub(super) fn configure(runner: &mut Command, request: &Request, snapshot: &mut 
     runner.env("LARP_THIN_THREADS", &threads);
     snapshot.insert("translators".into(), threads);
     for (key, env, enabled) in [
+        ("long_first", "LARP_THIN_LONG_FIRST", request.long_first),
+        ("table_mask", "LARP_THIN_TABLE_MASK", request.table_mask),
         (
             "adaptive_steal",
             "LARP_THIN_ADAPTIVE_STEAL",
@@ -64,6 +66,8 @@ pub(super) struct RuntimeSample {
     commit_bytes: Option<u64>,
     working_set_bytes: Option<u64>,
     adaptive_claims: Option<u64>,
+    long_list_picks: Option<u64>,
+    table_slots_skipped: Option<u64>,
     adaptive_samples: Option<u64>,
     adaptive_retired_bytes: Option<u64>,
     adaptive_retired_blocks: Option<u64>,
@@ -220,6 +224,8 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
                 commit_bytes: field(line, "commit_bytes"),
                 working_set_bytes: field(line, "working_set_bytes"),
                 adaptive_claims: field(line, "adaptive_claims"),
+                long_list_picks: field(line, "long_list_picks"),
+                table_slots_skipped: field(line, "table_slots_skipped"),
                 adaptive_samples: field(line, "adaptive_samples"),
                 adaptive_retired_bytes: field(line, "adaptive_retired_bytes"),
                 adaptive_retired_blocks: field(line, "adaptive_retired_blocks"),
@@ -229,6 +235,8 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
             summary.translator_target = field(line, "threads");
             summary.translators_started = field(line, "threads_started");
             summary.adaptive_steal = field(line, "adaptive_steal");
+            summary.long_first = field(line, "long_first");
+            summary.table_mask = field(line, "table_mask");
             if field::<u64>(line, "trace_us") == Some(10_000) {
                 summary.slow_submissions.get_or_insert(0);
             }
@@ -276,6 +284,8 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
     summary.pool_hits_bytes = delta(&out.runtime, |r| r.pool_hits_bytes);
     summary.pool_misses_bytes = delta(&out.runtime, |r| r.pool_misses_bytes);
     summary.adaptive_claims = delta(&out.runtime, |r| r.adaptive_claims);
+    summary.long_list_picks = delta(&out.runtime, |r| r.long_list_picks);
+    summary.table_slots_skipped = delta(&out.runtime, |r| r.table_slots_skipped);
     summary.adaptive_samples = delta(&out.runtime, |r| r.adaptive_samples);
     summary.adaptive_retired_bytes = delta(&out.runtime, |r| r.adaptive_retired_bytes);
     summary.storage_read_bytes = delta(&out.streaming, |r| r.read_bytes);
@@ -302,18 +312,26 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
     }
 }
 
+pub(super) fn confirmed(meta: &Metadata) -> bool {
+    exclusion(meta).is_none()
+}
+
 fn check_mode(meta: &Metadata) -> &'static str {
+    exclusion(meta).unwrap_or("Passagem concluída com configuração confirmada")
+}
+
+fn exclusion(meta: &Metadata) -> Option<&'static str> {
     if meta.warmup {
-        return "Aquecimento";
+        return Some("Aquecimento");
     }
     if meta.status != "complete" {
-        return "Captura fora da comparação";
+        return Some("Captura fora da comparação");
     }
     if meta.settings.get("trace_cpu").is_some_and(|v| v == "1") {
-        return "Diagnóstico com rastreamento";
+        return Some("Diagnóstico com rastreamento");
     }
     let Some(s) = meta.resources.as_ref() else {
-        return "Sem telemetria";
+        return Some("Sem telemetria");
     };
     let expected_cpu = meta
         .settings
@@ -335,20 +353,25 @@ fn check_mode(meta: &Metadata) -> &'static str {
         || s.translators_started != s.translator_target
         || (requested_threads != Some(0) && requested_threads != s.translators_started)
         || s.adaptive_steal != requested("adaptive_steal")
+        || s.long_first != requested("long_first")
+        || s.table_mask != requested("table_mask")
         || s.adaptive_pool != requested("adaptive_pool")
         || s.storage_reuse != requested("storage_reuse")
     {
-        return "Configuração experimental sem confirmação";
+        return Some("Configuração experimental sem confirmação");
     }
     if expected_ram == Some(64) && s.limited_samples.unwrap_or_default() == 0 {
-        return "O limite de 64 MiB não teve ativação confirmada";
+        return Some("O limite de 64 MiB não teve ativação confirmada");
     }
-    "Passagem concluída com configuração confirmada"
+    None
 }
 
 // Checkpoints rename the phase during flight. Use the measured swap chain
 // across all checkpoints and require VIrage's exact interval count.
-fn frame_stats(dir: &Path, summary: &serde_json::Value) -> Option<String> {
+pub(super) fn frame_metrics(
+    dir: &Path,
+    summary: &serde_json::Value,
+) -> Option<(f64, usize, usize, f64)> {
     let expected = summary["samples"].as_u64()?;
     let chain = summary["swap_chain"].as_str()?;
     if !(1..=2_000_000).contains(&expected) {
@@ -382,12 +405,7 @@ fn frame_stats(dir: &Path, summary: &serde_json::Value) -> Option<String> {
     times.sort_unstable_by(|a, b| b.total_cmp(a));
     let low = 1000.0 * tail as f64 / times[..tail].iter().sum::<f64>();
     let over = |limit| times.iter().take_while(|&&v| v > limit).count();
-    Some(format!(
-        "1% low de {low:.2} FPS. Dos {expected} intervalos, {} passaram de 50 ms e {} passaram de 100 ms. O maior durou {:.2} ms.\n\n",
-        over(50.0),
-        over(100.0),
-        times[0]
-    ))
+    Some((low, over(50.0), over(100.0), times[0]))
 }
 
 fn write_spikes(doc: &mut String, frames: &[FrameContext]) {
@@ -432,6 +450,13 @@ pub(super) fn write_report(dir: &Path, meta: &Metadata, frames: &[FrameContext])
             "sem aquecimento prévio"
         }
     );
+    if setting("auto_compare") == "1" {
+        let _ = writeln!(
+            doc,
+            "Comparação automática · tentativa {}. Consulte `Comparacao.md` na pasta da passagem mais recente da série.\n",
+            setting("attempt")
+        );
+    }
     if let Some(run) = report::<serde_json::Value>(dir) {
         if run["reason"] == "Windows load counters stopped responding" {
             doc.push_str(
@@ -451,8 +476,12 @@ pub(super) fn write_report(dir: &Path, meta: &Metadata, frames: &[FrameContext])
                 "| FPS médio | p95 | p99 |\n| ---: | ---: | ---: |\n| {:.2} | {:.2} ms | {:.2} ms |\n",
                 s.fps_mean, s.frametime_p95_ms, s.frametime_p99_ms
             );
-            if let Some(stats) = frame_stats(dir, &run["summary"]) {
-                doc.push_str(&stats);
+            if let Some((low, over50, over100, max)) = frame_metrics(dir, &run["summary"]) {
+                let _ = writeln!(
+                    doc,
+                    "1% low de {low:.2} FPS. Dos {} intervalos, {over50} passaram de 50 ms e {over100} passaram de 100 ms. O maior durou {max:.2} ms.\n",
+                    run["summary"]["samples"]
+                );
             }
         }
     }
@@ -494,6 +523,20 @@ pub(super) fn write_report(dir: &Path, meta: &Metadata, frames: &[FrameContext])
             show(s.critical_limit_mb),
             show(s.limited_samples),
             show(s.limit_rejections)
+        );
+        let _ = writeln!(
+            doc,
+            "- Antecipação de listas longas (pedido 0/1) — {}\n- Estado no runtime — {}\n- Listas longas antecipadas durante a captura — {}\n",
+            setting("long_first"),
+            switch(s.long_first),
+            show(s.long_list_picks)
+        );
+        let _ = writeln!(
+            doc,
+            "- Máscara de descritores (pedido 0/1) — {}\n- Estado no runtime — {}\n- Posições que dispensaram verificação — {}\n",
+            setting("table_mask"),
+            switch(s.table_mask),
+            show(s.table_slots_skipped)
         );
         let _ = writeln!(
             doc,
@@ -545,14 +588,14 @@ mod tests {
         )
         .unwrap();
         fs::write(root.join("victory.log"), concat!(
-            "deferred lists: list calls threads=6 threads_started=6 small_batch=false adaptive_steal=true\n",
+            "deferred lists: list calls threads=6 threads_started=6 small_batch=false adaptive_steal=true long_first=true table_mask=false\n",
             "mips: read pool configuration read_pool_enabled=true read_critical_limit_mb=128 read_pool_adaptive=false\n",
             "dstorage: workers dstorage_reuse=false\n",
             "benchmark: runtime sample qpc_ns=99 adaptive_claims=1 page_faults=1\n",
-            "benchmark: runtime sample qpc_ns=100 adaptive_claims=10 page_faults=90 pool_hits=40\n",
+            "benchmark: runtime sample qpc_ns=100 adaptive_claims=10 long_list_picks=7 page_faults=90 pool_hits=40\n",
             "benchmark: streaming sample qpc_ns=100 read_bytes=850 failed=0\n",
             "hitch: frame context qpc_ns=150 hitch=true dt_us=92000 faults=17\n",
-            "benchmark: runtime sample qpc_ns=200 adaptive_claims=16 page_faults=110 pool_hits=60\n",
+            "benchmark: runtime sample qpc_ns=200 adaptive_claims=16 long_list_picks=29 page_faults=110 pool_hits=60\n",
             "benchmark: streaming sample qpc_ns=200 read_bytes=1024 failed=0\n",
             "benchmark: streaming sample qpc_ns=201 read_bytes=2048 failed=2\n",
             "hitch: frame context qpc_ns=201 hitch=true dt_us=220000\n",
@@ -568,6 +611,7 @@ mod tests {
         collect(dir.path(), &mut report);
         let summary = report.summary;
         assert_eq!(summary.adaptive_claims, Some(6));
+        assert_eq!(summary.long_list_picks, Some(22));
         assert_eq!(summary.page_faults, Some(20));
         assert_eq!(summary.storage_read_bytes, Some(174));
         assert_eq!(summary.storage_failed, Some(0));
@@ -579,7 +623,7 @@ mod tests {
         assert!(spikes.contains("| 92.0 |"));
         assert!(!spikes.contains("| 220.0 |"));
         let request = serde_json::from_str::<Request>(
-            r#"{"track":"atlantic","warmup":true,"uncapped":true,"repeats":3,"variants":[],"adaptiveSteal":true}"#
+            r#"{"track":"atlantic","warmup":true,"uncapped":true,"repeats":3,"variants":[],"adaptiveSteal":true,"longFirst":true}"#
         ).unwrap();
         let mut runner = Command::new("virage.exe");
         runner
@@ -590,6 +634,8 @@ mod tests {
         ).unwrap();
         configure(&mut runner, &request, &mut meta.settings);
         assert_eq!(env_value(&runner, "LARP_THIN_THREADS"), Some("0"));
+        assert_eq!(env_value(&runner, "LARP_THIN_LONG_FIRST"), Some("1"));
+        assert_eq!(env_value(&runner, "LARP_THIN_TABLE_MASK"), Some("0"));
         assert_eq!(env_value(&runner, "LARP_DSTORAGE_REUSE"), Some("0"));
         assert_eq!(env_value(&runner, "LARP_THIN_ADAPTIVE_STEAL"), Some("1"));
         meta.resources = Some(summary);

@@ -1,13 +1,27 @@
 # VIdra
 
-VIdra is a personal launcher rebrand built on Vodka Continued. It gives the launcher a graphite and silver identity while keeping the existing VODKA runtime, settings, and update channel. The runtime is based on Vodka Continued **1.0.2**, which continues the original VODKA project. It is aimed mainly at graphics cards with 12 GB of video memory: lower and honest memory use, fewer freezes and a correct picture. It also takes in all or part of 73 open pull requests for the original.
+VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements.
+
+VIdra is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
 
 > [!IMPORTANT]
 > The upstream results below are from one RTX 4070 SUPER PC. The local VIdra baseline is from one Ryzen 5 5500 / RTX 2060 12 GB PC. Neither result predicts performance on other hardware. Back up your saves before you try it, and see [Good to know](#good-to-know).
 
 **[VIdra downloads](https://github.com/luisgabriel-eng/VIdra/releases)** · **[VIdra issue tracker](https://github.com/luisgabriel-eng/VIdra/issues)** · **[Guide to settings, HDR, mods and Linux](docs/vodka-guide.md)**
 
-There is no VIdra binary release. Packages from the upstream downloads keep the original launcher branding; build this checkout to use the VIdra launcher.
+Source releases and binary packages are published through the [VIdra releases page](https://github.com/luisgabriel-eng/VIdra/releases). Packages from upstream downloads keep the original launcher branding and do not contain VIdra's launcher or overlay changes.
+
+## Project status
+
+The project is usable for local testing and community review. The runtime and launcher compile successfully on the supported Windows toolchain, and the benchmark interface has automated coverage. Performance claims remain hardware-dependent. The current optimization work is experimental and must be validated on more than one machine before it becomes a default.
+
+The main goals are:
+
+- preserve the stability and compatibility of the VODKA Continued runtime;
+- make the launcher and overlays consistent, readable and easy to configure;
+- measure CPU, RAM, streaming and frame-time behavior with repeatable runs;
+- reduce stutters and host-side overhead without hiding visual regressions;
+- document every change well enough for independent reproduction.
 
 ## Benchmark
 
@@ -38,20 +52,48 @@ These are the user's VIdra 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at
 
 Ultra Performance was about 3.5% faster in these runs. That small change suggests that reducing pixel workload alone did not remove the limit, but the captures did not include GPU utilization, so they cannot establish whether the GPU is a bottleneck. The process tree averaged about 1,040–1,055% CPU (roughly 10.4–10.6 logical CPUs at 100% each), while whole-system CPU averaged about 94–95%. System physical RAM peaked around 16.5–16.7 GB of 17.1 GB; the game's working set peaked around 9.5–10 GiB. Runtime-observed VRAM peaked around 4.7–4.9 GB, with no reported memory pressure. The benchmark's `resources.json` VRAM field was zero and is invalid for this capture; it is excluded here. These aggregate counters show host pressure, but do not identify a hot thread or allocation. See [CPU diagnosis](docs/development/performance.md#diagnose-cpu-use-by-thread) before attributing the result to a specific code path.
 
+### Benchmark methodology and limitations
+
+The benchmark is intended for comparisons within the same machine and the same build. It is not a universal hardware ranking. For a useful comparison, keep the route, resolution, graphics preset, upscaler, frame-generation state, thread count, cache state and driver unchanged. Run one warm-up followed by at least three measured repetitions, then compare medians and frame-time percentiles.
+
+The automatic comparison mode runs a control and each selected experiment in isolated processes. It rotates the order between rounds, records the configuration next to every capture, retries the known Windows load-counter interruption once, and excludes incomplete captures from the final percentage. `Comparacao.md` is generated in the benchmark history folder. A partial capture can still be useful for diagnosing the interruption, but it must not be treated as a performance result.
+
+The current baseline is a diagnostic reference, not a promised improvement. The next measurements should report at least average FPS, 1% low, p95, p99, frames above 50 ms, frames above 100 ms, process CPU, system CPU, physical RAM, runtime VRAM and the experiment counters. If a field is unavailable or invalid, the report should say so instead of estimating it.
+
+## Roadmap
+
+The near-term roadmap is deliberately measurement-driven:
+
+1. Validate the current CPU, descriptor-table and streaming experiments on additional NVIDIA and AMD systems.
+2. Improve GPU and Windows memory-counter collection so missing values are explicit and diagnosable.
+3. Investigate the remaining long-frame sources with thread traces and frame-context samples.
+4. Promote an optimization to the default only after repeatable gains and a visual regression check.
+5. Keep launcher, overlay and release documentation synchronized with every version.
+
+Community reports with reproducible captures are more valuable than an isolated FPS number. Please include the exact build, hardware, driver, route, settings, cache state and the relevant `launcher.log` or benchmark folder after removing personal paths.
+
 ### Comparing CPU, RAM and streaming settings
 
 [Roteiro de comparação em português](docs/roteiro-benchmark.md)
+
+**Compare experiments automatically** runs the control and then each checked experiment separately. The starting configuration rotates between rounds. Use a fixed translator count to keep it identical across runs. Turn off tracing and remove graphics variants first. The launcher keeps a partial capture after a Windows load-counter timeout and makes one additional attempt for that run. Other failures do not trigger automatic retries.
+
+Open the most recent run folder for `Comparacao.md`. Each attempt saves a snapshot of the series so far. The report shows medians and, once all runs are valid, the median percentage change in FPS against the corresponding control repetitions. Zero recorded actions means the experiment may not have affected the measured section.
+
+For regular play, use **Settings → Advanced → Experimental performance for Play**. These local choices take effect on the next launch and stay out of exported profiles. **Default** inherits manual environment settings. **Automatic** explicitly lets the runtime size its translation pool. Benchmark settings remain independent.
 
 In **System → Benchmark**, choose **Automatic** and leave all experiment switches and CPU tracing off for the control. Keep the same graphics settings, track and warm-up for every comparison. Change one setting per series. The switches override inherited values for benchmarks only. Normal play keeps the existing scheduler, 128 MiB read cache and streaming policy by default.
 
 | Experiment | What changes | What to check in `resources.json` → `summary` |
 | --- | --- | --- |
 | Command translation threads | Automatic, 4, 5 or 6 workers | `translatorsStarted` and `translatorTarget` |
+| CPU · start translating long command lists earlier | Look up to 24 queued lists ahead and use spare translation capacity during submission. Enable with `LARP_THIN_LONG_FIRST=1` for manual play. | `longFirst` and `longListPicks` |
+| CPU · skip unused descriptor slots | Track temporary descriptor tables with a bit mask and check only possible overlaps on lists with up to 64 slots per binding point. Requires unified binding, enabled by default. | `tableMask` and `tableSlotsSkipped` |
 | CPU · translate short tasks while workers wake up | The submitting thread may take one short surplus task from its own batch | `adaptiveClaims` |
 | RAM · release idle buffers under critical pressure | Release cold surplus blocks early after sustained occupancy above 75% of the current limit | `adaptiveSamples` and `adaptiveRetiredBytes` |
 | Streaming · reuse decompression buffers | Preserve the allocation of exclusively owned zlib blocks and look for exact sizes first | `storageReusedBuffers`, `storageFailed` and `inflateNs` |
 
-The small command batch and 64 MiB cache switches remain independent. A confirmed switch with zero actions means the measured interval did not exercise that path. The new settings leave the shader cache keys unchanged. For a separate play session, the corresponding process environment variables are `LARP_THIN_THREADS` (0 for automatic), `LARP_THIN_ADAPTIVE_STEAL`, `LARP_MIPS_ADAPTIVE_POOL` and `LARP_DSTORAGE_REUSE` (1 to enable). Start the launcher from that shell after closing the previous instance.
+The small command batch and 64 MiB cache switches remain independent. The new settings leave the shader cache keys unchanged. Manual environment overrides include `LARP_THIN_THREADS` (0 for automatic), `LARP_THIN_LONG_FIRST`, `LARP_THIN_TABLE_MASK`, `LARP_THIN_ADAPTIVE_STEAL`, `LARP_MIPS_ADAPTIVE_POOL` and `LARP_DSTORAGE_REUSE` (1 to enable). Start the launcher from that shell after closing the previous instance.
 
 For timing, use Atlantic with one warm-up and three repeats. The launcher excludes partial captures, CPU traces and unconfirmed experiments from new comparisons. A 64 MiB run needs at least one sample with the reduced limit during capture. If VIrage loses Windows counters during a measured run, it can terminate that pass. The launcher keeps the partial data and can continue the remaining repeats.
 
@@ -266,7 +308,7 @@ Download `vodka-continued-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from the [re
 
 ## Report a problem
 
-Use [this fork's issues page](https://git.gtahub.st/ClemEsBot1/vodka-continued/issues), not the original's. Say what you did, which graphics card and driver you have, and add `launcher.log`. Check the log for personal details first.
+Use [this fork's issues page](https://github.com/luisgabriel-eng/VIdra/issues), not the original project's tracker. Say what you did, which graphics card and driver you have, and add `launcher.log`. Check the log for personal details first.
 
 ## Requirements
 
@@ -295,7 +337,7 @@ Details are in the [guide](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/
 
 ## Project and license
 
-VIdra is a personal fork of Vodka Continued, which continues VODKA by skuza. This checkout includes launcher branding, overlay styling and benchmark diagnostics; its runtime and game integration are based on Vodka Continued 1.0.2. VIdra is not an official VODKA release, and the original project does not support this customization.
+VIdra is an open-source continuation of the original VODKA project by skuza. It uses VODKA Continued as its runtime and game-integration base and adds launcher branding, overlay styling, benchmark diagnostics and experimental runtime work. VIdra is not an official VODKA release, and the original project does not support this customization.
 
 The licence is **GPL-3.0-or-later**, as for the original. See [LICENSE](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/branch/main/LICENSE). The licence texts of bundled libraries are in the `licenses` folder of the package.
 

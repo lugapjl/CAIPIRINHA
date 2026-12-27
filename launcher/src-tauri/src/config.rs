@@ -76,6 +76,43 @@ mod ds_input {
     }
 }
 
+/// Local overrides. Inherit leaves manual environment values untouched.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlaySwitch {
+    On,
+    Off,
+    #[default]
+    #[serde(other, rename = "default")]
+    Inherit,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub enum PlayThreads {
+    #[serde(rename = "0")]
+    Auto,
+    #[serde(rename = "4")]
+    Four,
+    #[serde(rename = "5")]
+    Five,
+    #[serde(rename = "6")]
+    Six,
+    #[default]
+    #[serde(other, rename = "default")]
+    Inherit,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlayExperiments {
+    pub play_translators: PlayThreads,
+    pub play_long_first: PlaySwitch,
+    pub play_adaptive_steal: PlaySwitch,
+    pub play_table_mask: PlaySwitch,
+    pub play_adaptive_pool: PlaySwitch,
+    pub play_storage_reuse: PlaySwitch,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LaunchOptions {
@@ -94,6 +131,8 @@ pub struct LaunchOptions {
     pub mip_bias: Option<f32>,
     /// Zero lets the runtime choose based on the available CPU threads.
     pub subrender_workers: u8,
+    #[serde(flatten)]
+    pub play_experiments: PlayExperiments,
     pub lazy_pipelines: bool,
     pub prepare_mode: String,
     // Older profiles encode Full here. Only settings.ini controls the active mode.
@@ -157,6 +196,7 @@ impl LaunchOptions {
             auto_runtimes: defaults.auto_runtimes,
             gpu_crash_diagnostics: defaults.gpu_crash_diagnostics,
             gpu_crash_auto: defaults.gpu_crash_auto,
+            play_experiments: defaults.play_experiments,
             game_display: defaults.game_display,
             game_display_name: defaults.game_display_name,
             ..self.clone()
@@ -178,6 +218,7 @@ impl LaunchOptions {
             auto_runtimes: local.auto_runtimes,
             gpu_crash_diagnostics: local.gpu_crash_diagnostics,
             gpu_crash_auto: local.gpu_crash_auto,
+            play_experiments: local.play_experiments,
             game_display: local.game_display.clone(),
             game_display_name: local.game_display_name.clone(),
             ..self.clone()
@@ -202,6 +243,7 @@ impl Default for LaunchOptions {
             rt: "hardware".into(),
             mip_bias: None,
             subrender_workers: 0,
+            play_experiments: PlayExperiments::default(),
             lazy_pipelines: false,
             prepare_mode: "full".into(),
             legacy_perf_overlay: None,

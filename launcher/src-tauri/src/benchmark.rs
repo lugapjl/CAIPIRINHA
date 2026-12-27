@@ -26,6 +26,10 @@ use crate::{
 
 #[cfg(windows)]
 mod diagnostics;
+#[cfg(windows)]
+mod series;
+#[cfg(windows)]
+mod plan;
 
 const VERSION: &str = "0.7.3";
 const PACKAGE: &str = "virage-v0.7.3-win-x64";
@@ -108,9 +112,11 @@ impl Control {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Request {
+    #[serde(default)]
+    compare_experiments: bool,
     track: String,
     repeats: u8,
     warmup: bool,
@@ -126,13 +132,17 @@ pub struct Request {
     #[serde(default)]
     adaptive_steal: bool,
     #[serde(default)]
+    long_first: bool,
+    #[serde(default)]
+    table_mask: bool,
+    #[serde(default)]
     adaptive_pool: bool,
     #[serde(default)]
     storage_reuse: bool,
     variants: Vec<Variant>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Variant {
     resolution: String,
@@ -202,6 +212,10 @@ struct ResourceSummary {
     translators_started: Option<u64>,
     adaptive_steal: Option<bool>,
     adaptive_claims: Option<u64>,
+    long_first: Option<bool>,
+    long_list_picks: Option<u64>,
+    table_mask: Option<bool>,
+    table_slots_skipped: Option<u64>,
     adaptive_pool: Option<bool>,
     adaptive_samples: Option<u64>,
     adaptive_retired_bytes: Option<u64>,
@@ -1079,7 +1093,8 @@ fn execute_run(
     if meta.status == "cancelled" {
         return Ok(RunDisposition::Finished);
     }
-    if meta.status == "failed" && partial.is_some() && !meta.warmup && meta.resources.is_some() {
+    if meta.status == "failed" && partial.is_some() && meta.resources.is_some()
+        && (!meta.warmup || meta.settings.contains_key("auto_compare")) {
         return Ok(RunDisposition::PartialCounters);
     }
     if result.is_err() || meta.status == "failed" {
@@ -1106,6 +1121,7 @@ pub fn run(
         "Invalid benchmark series"
     );
     config.validate()?;
+    let cases = plan::cases(request)?;
     let variants: Vec<_> = std::iter::once(None)
         .chain(request.variants.iter().map(Some))
         .map(|variant| variant_config(config, variant, request.uncapped))
@@ -1152,10 +1168,16 @@ pub fn run(
         .to_string_lossy()
         .into_owned();
     let mut partial_runs = 0;
-    for (variant, (config, overrides)) in variants.into_iter().enumerate() {
+    let mut comparison = request.compare_experiments.then(|| {
+        series::Series::new(cases.iter().map(|(label, _)| *label).collect(), request.repeats, request.warmup)
+    });
+    let mut warmed = vec![false; cases.len()];
+    for (variant, repeat) in plan::order(cases.len(), request) {
         if cancel.is_cancelled() {
             break;
         }
+        let (config, overrides) = &variants[if request.compare_experiments { 0 } else { variant }];
+        let (_, case) = &cases[variant];
         // The run's own copy of the title settings: the player's file is never changed.
         let isolated = scratch.path().join(variant.to_string());
         let ini = settings::path(&isolated);
@@ -1166,8 +1188,7 @@ pub fn run(
         // identity, so a new path for every run would make the core rebuild
         // every pipeline at startup instead of reusing the previous run's list.
         let mods = base.join("benchmark-mods");
-        let mut warmed = false;
-        for repeat in u8::from(!request.warmup)..=request.repeats {
+        for attempt in 0..=u8::from(request.compare_experiments) {
             if cancel.is_cancelled() {
                 break;
             }
@@ -1178,8 +1199,12 @@ pub fn run(
                 .tempdir_in(&history)?
                 .keep();
             let mut runner = Command::new(package.join("virage.exe"));
-            let mut snapshot = settings_for_run(&mut runner, &play, &config, &values, &overrides);
-            diagnostics::configure(&mut runner, request, &mut snapshot);
+            let mut snapshot = settings_for_run(&mut runner, &play, config, &values, overrides);
+            diagnostics::configure(&mut runner, case, &mut snapshot);
+            if request.compare_experiments {
+                snapshot.insert("auto_compare".into(), "1".into());
+                snapshot.insert("attempt".into(), (attempt + 1).to_string());
+            }
             isolate_mods(&mut runner, &mods);
             runner
                 .current_dir(&package)
@@ -1209,7 +1234,7 @@ pub fn run(
                 variant,
                 repeat,
                 warmup: repeat == 0,
-                warmed,
+                warmed: warmed[variant],
                 started: now(),
                 duration: None,
                 track: request.track.clone(),
@@ -1222,12 +1247,23 @@ pub fn run(
                 host: Some(host.clone()),
                 resources: None,
             };
-            if let RunDisposition::PartialCounters = execute_run(runner, cancel, &dir, &mut meta)? {
+            let outcome = execute_run(runner, cancel, &dir, &mut meta);
+            if let Some(series) = &mut comparison {
+                series.record(&dir, &meta)?;
+            }
+            if let RunDisposition::PartialCounters = outcome? {
+                if request.compare_experiments && attempt == 0 && !cancel.is_cancelled() {
+                    continue;
+                }
                 partial_runs += 1;
             }
             if meta.warmup {
-                warmed = meta.status == "complete";
+                warmed[variant] = meta.status == "complete";
+                if request.compare_experiments && !warmed[variant] && !cancel.is_cancelled() {
+                    anyhow::bail!("Warm-up failed twice. Check the benchmark history.");
+                }
             }
+            break;
         }
     }
     ensure!(

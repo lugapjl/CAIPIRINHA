@@ -270,6 +270,48 @@ fn auto_resolution_overrides_only_a_different_console_default() {
 
 #[cfg(windows)]
 #[test]
+fn play_experiments_preserve_inheritance_and_leave_shader_preparation_alone() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut cfg = shader_config(root);
+    cfg.launch.prepare_mode = "balanced".into();
+    let command = |cfg: &Config, kind| {
+        build(&LaunchContext, cfg, root, kind, None, true, Some((1920, 1080))).unwrap()
+    };
+    let inherited = command(&cfg, Kind::Play);
+    let selected = [
+        ("LARP_THIN_THREADS", "5"),
+        ("LARP_THIN_LONG_FIRST", "1"),
+        ("LARP_THIN_ADAPTIVE_STEAL", "0"),
+        ("LARP_THIN_TABLE_MASK", "1"),
+        ("LARP_MIPS_ADAPTIVE_POOL", "0"),
+        ("LARP_DSTORAGE_REUSE", "1"),
+    ];
+    cfg.launch = serde_json::from_value(serde_json::json!({
+        "prepareMode": "balanced",
+        "playTranslators": "5", "playLongFirst": "on", "playAdaptiveSteal": "off",
+        "playTableMask": "on", "playAdaptivePool": "off", "playStorageReuse": "on",
+        "dsInput": "native"
+    })).unwrap();
+    assert_eq!(cfg.launch.ds_input, PlayStationInput::Native);
+    let portable = cfg.launch.portable();
+    assert_eq!(portable.play_experiments, Default::default());
+    assert_eq!(portable.with_local_from(&cfg.launch).play_experiments, cfg.launch.play_experiments);
+    let play = command(&cfg, Kind::Play);
+    let shaders = command(&cfg, Kind::Shaders);
+    for (key, value) in selected {
+        for cmd in [&inherited, &shaders] {
+            assert!(!cmd.get_envs().any(|(name, _)| name.eq_ignore_ascii_case(key)), "{key}");
+        }
+        assert_eq!(child_env(&play, key), Some(std::ffi::OsStr::new(value)), "{key}");
+    }
+    cfg.launch.play_experiments.play_translators = config::PlayThreads::Auto;
+    let auto = command(&cfg, Kind::Play);
+    assert_eq!(child_env(&auto, "LARP_THIN_THREADS"), Some(std::ffi::OsStr::new("0")));
+}
+
+#[cfg(windows)]
+#[test]
 fn only_play_gets_the_display_and_none_for_last_used() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -859,6 +901,12 @@ fn mfg_unlocker_auto_resolves_and_requires_streamline() {
 
 /// These overrides pass through unless the user explicitly selects a mode.
 const OPTIONAL_OVERRIDES: &[&str] = &[
+    "LARP_THIN_THREADS",
+    "LARP_THIN_LONG_FIRST",
+    "LARP_THIN_ADAPTIVE_STEAL",
+    "LARP_THIN_TABLE_MASK",
+    "LARP_MIPS_ADAPTIVE_POOL",
+    "LARP_DSTORAGE_REUSE",
     "LARP_AUDIO_BUFFER_MS",
     "LARP_AUDIO_MMCSS",
     "LARP_D3D12_DRED",

@@ -36,6 +36,8 @@ export interface Paths {
   modsDir: string
 }
 
+type PlaySwitch = 'default' | 'off' | 'on'
+
 export interface LaunchOptions {
   console: string
   resolution: string
@@ -51,6 +53,12 @@ export interface LaunchOptions {
   rt: string
   mipBias: number | null
   subrenderWorkers: number
+  playTranslators: 'default' | '0' | '4' | '5' | '6'
+  playLongFirst: PlaySwitch
+  playAdaptiveSteal: PlaySwitch
+  playTableMask: PlaySwitch
+  playAdaptivePool: PlaySwitch
+  playStorageReuse: PlaySwitch
   lazyPipelines: boolean
   prepareMode: 'full' | 'balanced' | 'fast'
   hidePipelineBanner: boolean

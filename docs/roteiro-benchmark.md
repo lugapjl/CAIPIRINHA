@@ -2,7 +2,27 @@
 
 Use a mesma compilação para todas as séries. A opção **3** do `VIdra-Manager.bat` gera o launcher e o runtime juntos. Extraia o pacote em uma pasta limpa, separada da instalação atual. Os ajustes na tela de benchmark só se aplicam às execuções iniciadas por ela.
 
-## Primeira comparação
+## Comparação automática recomendada
+
+1. Em **Sistema → Benchmark**, escolha **Atlantic**, Series S, 1920×1080, DLSS Balanced e **6 threads**. Mantenha texturas completas, VSync e Reflex desligados e FPS sem limite. Feche programas de captura. Mantenha a janela do jogo em foco.
+2. Remova as variantes gráficas e desligue o rastreamento. Marque **Comparar experimentos automaticamente**, **Execução de aquecimento** e **3 repetições**.
+3. Marque somente **CPU · antecipar a tradução de listas longas**, **CPU · ignorar posições de descritores sem uso** e **Streaming · reutilizar buffers de descompressão**. Inicie o benchmark uma vez.
+4. O launcher executa o controle e as três opções isoladamente. São 16 execuções contando os quatro aquecimentos. Em uma rota de cinco minutos, reserve pelo menos 80 minutos, mais o tempo de carregamento e eventuais novas tentativas. Para uma série mais curta, selecione somente uma opção. Serão oito execuções.
+5. Ao terminar, abra a pasta da passagem mais recente e consulte **Comparacao.md**. Cada pasta guarda a comparação acumulada até aquele momento. O relatório mostra a mediana do FPS, 1% low, p99 e picos por minuto. A variação usa a mediana das diferenças percentuais de FPS entre repetições de mesmo número e só aparece com a série completa.
+
+Se os contadores do Windows pararem durante a captura, o launcher guarda os dados parciais e tenta a passagem mais uma vez. Uma segunda falha no aquecimento interrompe a série. Uma segunda falha de contadores durante uma medição deixa a série incompleta e o launcher continua as outras passagens. Não use passagens incompletas para estimar ganho.
+
+Confira também `VIdra.md`. Posições de descritores ignoradas medem verificações evitadas, sem indicar quantos milissegundos foram economizados. Uma opção com zero ações registradas merece nova avaliação em outro trecho do jogo.
+
+## Como conferir no jogo
+
+Em **Configurações → Avançado → Desempenho experimental ao jogar**, ligue somente a opção que deseja conferir e inicie o jogo. A máscara de descritores corresponde à opção de ignorar posições sem uso. Confira luzes, reflexos, sombras, texturas e objetos em movimento. Se houver artefatos, desligue a opção e reinicie. **Padrão** respeita as variáveis de ambiente manuais. O benchmark usa suas próprias escolhas.
+
+## Comparação manual
+
+Para testar a antecipação de listas longas na rota Atlantic, faça duas séries com DLSS Balanced, 6 threads, aquecimento e três repetições. Na primeira, deixe todos os experimentos desligados. Na segunda, ligue apenas **CPU · antecipar a tradução de listas longas**. Desative o rastreamento nas duas séries. Mantenha os demais ajustes iguais. Essa comparação é independente das séries A a D abaixo.
+
+Confira **Listas longas antecipadas** em `VIdra.md`. O contador registra as escolhas da nova regra entre a primeira e a última amostra do percurso. Zero indica que a regra não entrou em ação nesse intervalo. Compare as medianas de FPS, 1% low, p99 e quadros acima de 50 ms. Verifique se texturas e objetos aparecem no momento esperado em uma sessão separada.
 
 1. Em **Sistema → Benchmark**, escolha **Atlantic**. A opção **Atlantic Coast** usa outra rota.
 2. Mantenha o perfil Series S, saída em 1920×1080, DLSS Ultra Performance, texturas completas, VSync, Reflex e suavização do ritmo de quadros desligados. Ative **FPS sem limite**. O benchmark já desliga a geração de quadros.
