@@ -308,6 +308,19 @@ fn partial_counters(dir: &Path, outcome: &Outcome) -> Option<String> {
     ))
 }
 
+#[cfg(windows)]
+fn result_write_blocked(dir: &Path) -> bool {
+    let Ok(log) = fs::read_to_string(dir.join("runner-errors.log")) else {
+        return false;
+    };
+    let lower = log.to_ascii_lowercase();
+    lower.contains("run.tmp")
+        && lower.contains("run.json")
+        && (lower.contains("access denied")
+            || lower.contains("acesso negado")
+            || lower.contains("winerror 5"))
+}
+
 #[derive(Deserialize)]
 struct Report {
     track: Option<Track>,
@@ -1247,11 +1260,22 @@ pub fn run(
                 host: Some(host.clone()),
                 resources: None,
             };
-            let outcome = execute_run(runner, cancel, &dir, &mut meta);
+            let outcome = match execute_run(runner, cancel, &dir, &mut meta) {
+                Ok(outcome) => outcome,
+                Err(_error)
+                    if request.compare_experiments
+                        && attempt == 0
+                        && !cancel.is_cancelled()
+                        && result_write_blocked(&dir) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             if let Some(series) = &mut comparison {
                 series.record(&dir, &meta)?;
             }
-            if let RunDisposition::PartialCounters = outcome? {
+            if let RunDisposition::PartialCounters = outcome {
                 if request.compare_experiments && attempt == 0 && !cancel.is_cancelled() {
                     continue;
                 }
