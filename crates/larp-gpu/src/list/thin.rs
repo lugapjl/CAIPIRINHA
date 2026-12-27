@@ -2466,6 +2466,8 @@ fn trace_us() -> u64 {
     })
 }
 
+pub(crate) fn detailed_timing_enabled() -> bool { trace_us() != 0 }
+
 
 /// Maximum cached back-lists per host list type (`[0]` direct, `[1]` compute):
 /// `BACKS_MOST * 2 <= 96` total (NOT Whiskey's 512) so idle lists never hoard

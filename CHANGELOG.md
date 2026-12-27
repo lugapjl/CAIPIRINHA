@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Precompute fixed pipeline binding properties, adapted from VODKA Continued 1.1.2 and CoinTosser. Live resource and synchronization checks remain in place. Performance awaits playtesting.
 - Added an opt-in queue scheduler experiment and a benchmark comparison against the default scheduler. Reports include combined requests and per-frame queue, preparation and translation timings.
 
 ## 1.0.5 - VIdra 1.0.5

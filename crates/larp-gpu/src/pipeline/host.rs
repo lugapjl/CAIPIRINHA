@@ -1119,6 +1119,7 @@ pub(crate) struct HostPipeline {
     built: BuiltPipeline,
     /// Record-time decisions for the final selection of stages and translations.
     pub(crate) indirect: crate::indirect::PipelineFlags,
+    pub(crate) bindings: BindingPlan,
     /// The raw reflection form of one of Beer RR's five programs.
     pub(crate) raw: Option<Box<super::rr_raw::RawSibling>>,
     /// Whether any thread has finished binding the stock PSO yet ([`FirstBind`]).
@@ -1128,6 +1129,55 @@ pub(crate) struct HostPipeline {
     /// Parallel to built.stages, empty unless sharing or content replay needs it.
     pub(crate) view_uses: Box<[StageViews]>,
     pub(crate) share_inputs: bool,
+}
+
+// Adapted from VODKA Continued 1.1.2, following CoinTosser and
+// contributors' Hustler through Darner. Only immutable pipeline shape is
+// cached here; heaps, epochs and resource contents remain live.
+#[derive(Default)]
+pub(crate) struct BindingPlan {
+    pub(crate) view_heap: bool,
+    pub(crate) epochs: bool,
+    pub(crate) root_srvs: bool,
+    stages: [StageBindings; 2],
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(crate) struct StageBindings {
+    pub(crate) views: bool,
+    pub(crate) read_only: bool,
+    pub(crate) fits_cache: bool,
+}
+
+impl StageBindings {
+    fn new(stage: &Stage) -> Self {
+        let read_only = stage.promoted_table_uavs.is_empty() && stage.promoted_uav_bundle.is_none();
+        let views = stage.plan.inline.as_ref().is_some_and(|p| p.v2)
+            || !stage.promoted_table_srvs.is_empty() || stage.promoted_bundle.is_some() || !read_only;
+        let args = stage.promoted_srvs.len() + stage.promoted_table_srvs.len()
+            + usize::from(stage.promoted_bundle.is_some()) + stage.promoted_cbvs.len();
+        Self { views, read_only, fits_cache: (1..=crate::draw::PROMOTED_STAGE_MAX_ARGS).contains(&args) }
+    }
+}
+
+impl BindingPlan {
+    fn new(stages: &[Stage]) -> Self {
+        let mut plan = Self::default();
+        for (i, stage) in stages.iter().enumerate() {
+            let binding = StageBindings::new(stage);
+            plan.view_heap |= stage.plan.lists || stage.plan.inline.is_some() || binding.views;
+            plan.root_srvs |= !stage.promoted_srvs.is_empty();
+            plan.epochs |= !stage.promoted_cbvs.is_empty();
+            if let Some(slot) = plan.stages.get_mut(i) { *slot = binding; }
+        }
+        plan.epochs |= plan.view_heap || plan.root_srvs;
+        plan
+    }
+
+    #[inline]
+    pub(crate) fn stage(&self, index: usize, stage: &Stage) -> StageBindings {
+        self.stages.get(index).copied().unwrap_or_else(|| StageBindings::new(stage))
+    }
 }
 
 /// Index into the finished stage's consumer arrays. They already carry
@@ -1561,12 +1611,13 @@ impl HostPipeline {
             crate::draw::promoted_content_replay_enabled().then_some(static_data_params),
         );
         let indirect = crate::indirect::PipelineFlags::new(&built.stages);
+        let bindings = BindingPlan::new(&built.stages);
         let raw = match &built.stages[..] {
             [stage] if built.compute => super::rr_raw::RawSibling::of(stage, &built.root),
             _ => None,
         };
         Some(HostPipeline {
-            built, indirect, raw, first_bind: FirstBind::default(), static_data_params, rtas_params, view_uses, share_inputs,
+            built, indirect, bindings, raw, first_bind: FirstBind::default(), static_data_params, rtas_params, view_uses, share_inputs,
         })
     }
 }
@@ -3086,6 +3137,31 @@ pub(super) mod tests {
             fallback: false,
             lean: false,
             plan,
+        }
+    }
+
+    #[test]
+    fn binding_plan_follows_final_stages_and_cache_limits() {
+        let mut s = binding_stage(false);
+        let plan = BindingPlan::new(std::slice::from_ref(&s));
+        let first = plan.stage(0, &s);
+        assert!(plan.epochs && plan.view_heap && plan.root_srvs);
+        assert!(first.views && !first.read_only && first.fits_cache);
+        s.promoted_table_uavs.clear();
+        s.promoted_uav_bundle = None;
+        s.promoted_table_srvs.clear();
+        s.promoted_bundle = None;
+        s.promoted_srvs.clear();
+        s.promoted_cbvs.clear();
+        let plan = BindingPlan::new(std::slice::from_ref(&s));
+        assert!(!plan.epochs && !plan.view_heap && !plan.root_srvs);
+        assert_eq!(plan.stage(0, &s), plan.stage(2, &s));
+        for count in [1, crate::draw::PROMOTED_STAGE_MAX_ARGS, crate::draw::PROMOTED_STAGE_MAX_ARGS + 1] {
+            s.promoted_cbvs.resize(count, (0, 0, 0));
+            let plan = BindingPlan::new(std::slice::from_ref(&s));
+            assert!(plan.epochs && !plan.view_heap && !plan.root_srvs);
+            assert_eq!(plan.stage(0, &s).fits_cache, count <= crate::draw::PROMOTED_STAGE_MAX_ARGS);
+            assert_eq!(plan.stage(0, &s), plan.stage(2, &s));
         }
     }
 

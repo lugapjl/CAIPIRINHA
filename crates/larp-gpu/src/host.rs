@@ -3315,6 +3315,7 @@ fn benchmark_sample(busy: f64, frames: u32) {
     );
     crate::queue::metrics::log_translation(qpc_ns);
     crate::list::log_operation_sample(qpc_ns);
+    crate::draw::log_prepare_sample(qpc_ns);
 }
 
 /// For the frame-rate line: [`CARD_CLOCK_US`] per frame, `ms` being the
