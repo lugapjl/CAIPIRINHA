@@ -1,4 +1,6 @@
 export default {
+  "Group queue scans": "Agrupar varreduras das filas",
+  "Queue scans avoided": "Varreduras de filas evitadas",
   "Experimental performance for Play": "Desempenho experimental ao jogar",
   "Applies on the next game launch. Default keeps manual overrides. Benchmarks use their own settings.": "Vale ao iniciar o jogo novamente. Padrão mantém ajustes manuais. O benchmark usa opções próprias.",
   "Start translating long command lists sooner.": "Começa a traduzir listas de comandos longas mais cedo.",

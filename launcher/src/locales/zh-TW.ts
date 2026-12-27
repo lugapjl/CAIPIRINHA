@@ -1,6 +1,8 @@
 // Traditional Chinese launcher translations.
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
+  "Group queue scans": "合併佇列掃描",
+  "Queue scans avoided": "已省略的佇列掃描次數",
   "Simple": "簡潔",
   "Settings menu key": "設定選單按鍵",
   "First-person key": "第一人稱按鍵",

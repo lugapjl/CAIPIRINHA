@@ -1,5 +1,7 @@
 // Bản dịch tiếng Việt của @anlegame cho trình khởi chạy VIdra.
 export default {
+  "Group queue scans": "Gộp các lượt quét hàng đợi",
+  "Queue scans avoided": "Số lượt quét hàng đợi đã tránh",
   "Simple": "Đơn giản",
   "Settings menu key": "Phím mở menu cài đặt",
   "First-person key": "Phím góc nhìn thứ nhất",

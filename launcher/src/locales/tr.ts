@@ -1,4 +1,6 @@
 export default {
+  "Group queue scans": "Kuyruk taramalarını grupla",
+  "Queue scans avoided": "Önlenen kuyruk taramaları",
   "Simple": "Basit",
   "Settings menu key": "Ayarlar menüsü tuşu",
   "First-person key": "Birinci şahıs tuşu",

@@ -71,6 +71,7 @@ const PIPELINE_CODE: &str = env!("LARP_PIPELINE_CODE");
 const RUNTIME_ONLY: &[&str] = &[
     "LARP_MESH_DRAIN",
     "LARP_QUEUE_COALESCE",
+    "LARP_QUEUE_SCHEDULER",
     "LARP_CACHE_GC",
     "LARP_CACHE_GC_GRACE_DAYS",
     // The view-age switch (`texevents`): whether a streamed texture's view

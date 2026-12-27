@@ -1,4 +1,6 @@
 export default {
+  "Group queue scans": "Grupuj skanowania kolejek",
+  "Queue scans avoided": "Pominięte skanowania kolejek",
   "Simple": "Prosty",
   "Settings menu key": "Klawisz ustawień",
   "First-person key": "Klawisz widoku FPP",

@@ -41,6 +41,7 @@ fn activity(s: &ResourceSummary) -> &'static str {
         (s.adaptive_pool, s.adaptive_retired_bytes),
         (s.storage_reuse, s.storage_reused_buffers),
         (s.table_mask, s.table_slots_skipped),
+        (s.queue_scheduler, s.queue_combined),
     ] {
         if enabled == Some(true) {
             return match count {

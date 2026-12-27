@@ -3588,6 +3588,7 @@ static THIN_FUNCTIONS: Table<160> = Table(thin::table(false));
 static NEWER_THIN_FUNCTIONS: Table<160> = Table(thin::table(true));
 
 mod thin;
+pub(crate) use thin::{short_wait_enabled, log_operation_sample};
 pub use thin::{
     background_phase_requested, enable_background_phase, enter_recording_task, set_stream_topology,
     update_dstorage_pressure,

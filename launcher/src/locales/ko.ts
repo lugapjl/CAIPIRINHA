@@ -1,6 +1,8 @@
 // Full Korean (ko) launcher translations for VIdra.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "Group queue scans": "대기열 검사 묶기",
+  "Queue scans avoided": "생략한 대기열 검사 수",
   "Simple": "간단히",
   "Settings menu key": "설정 메뉴 키",
   "First-person key": "1인칭 시점 키",

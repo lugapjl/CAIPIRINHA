@@ -1,5 +1,7 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
+  "Group queue scans": "合并队列扫描",
+  "Queue scans avoided": "已避免的队列扫描次数",
   "Simple": "简洁",
   "Settings menu key": "设置菜单按键",
   "First-person key": "第一人称按键",

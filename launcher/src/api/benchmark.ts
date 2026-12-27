@@ -18,6 +18,8 @@ export interface BenchmarkResourceSummary {
   longFirst?: boolean | null
   longListPicks?: number | null
   tableMask?: boolean | null
+  queueScheduler?: boolean | null
+  queueCombined?: number | null
   tableSlotsSkipped?: number | null
   adaptivePool?: boolean | null
   adaptiveSamples?: number | null
@@ -105,6 +107,7 @@ export interface BenchmarkOverview {
 export interface BenchmarkRequest {
   compareExperiments: boolean
   tableMask: boolean
+  queueScheduler: boolean
   translators: number
   adaptiveSteal: boolean
   longFirst: boolean

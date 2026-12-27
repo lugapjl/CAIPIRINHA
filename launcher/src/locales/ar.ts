@@ -1,4 +1,6 @@
 export default {
+  "Group queue scans": "تجميع عمليات فحص قوائم الانتظار",
+  "Queue scans avoided": "عمليات الفحص التي تم تجنبها",
   "Simple": "بسيط",
   "Settings menu key": "مفتاح قائمة الإعدادات",
   "First-person key": "مفتاح منظور الشخص الأول",

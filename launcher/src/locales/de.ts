@@ -1,4 +1,6 @@
 export default {
+  "Group queue scans": "Warteschlangenprüfungen bündeln",
+  "Queue scans avoided": "Eingesparte Warteschlangenprüfungen",
   "Simple": "Einfach",
   "Settings menu key": "Taste für Einstellungen",
   "First-person key": "Taste für Ego-Perspektive",

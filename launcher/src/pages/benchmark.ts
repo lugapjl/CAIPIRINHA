@@ -69,6 +69,7 @@ const page = {
   adaptiveSteal: false,
   longFirst: false,
   tableMask: false,
+  queueScheduler: false,
   compareExperiments: false,
   adaptivePool: false,
   storageReuse: false,
@@ -129,7 +130,7 @@ function active(): boolean {
 const SHADERS_FIRST = 'Prepare shaders before benchmarking: otherwise VIrage measures shader compilation, not the game.'
 
 function experimentCount(): number {
-  return [page.longFirst, page.tableMask, page.adaptiveSteal, page.smallBatch,
+  return [page.longFirst, page.tableMask, page.queueScheduler, page.adaptiveSteal, page.smallBatch,
     page.adaptivePool, page.lowMemory, page.storageReuse].filter(Boolean).length
 }
 
@@ -208,6 +209,7 @@ function experiment(run: BenchmarkRun): string {
   if (s.adaptive_steal === '1') tags.push(t('Adaptive CPU'))
   if (s.long_first === '1') tags.push(t('Long lists first'))
   if (s.table_mask === '1') tags.push(t('Descriptor table mask'))
+  if (s.queue_scheduler === '1') tags.push(t('Group queue scans'))
   if (s.critical_pool_mb === '64') tags.push('64 MiB')
   if (s.adaptive_pool === '1') tags.push(t('Adaptive RAM'))
   if (s.storage_reuse === '1') tags.push(t('Streaming reuse'))
@@ -229,6 +231,7 @@ function exclusion(run: BenchmarkRun): string | undefined {
     r.adaptiveSteal !== (s.adaptive_steal === '1') ||
     (s.long_first != null && r.longFirst !== (s.long_first === '1')) ||
     (s.table_mask != null && r.tableMask !== (s.table_mask === '1')) ||
+    (s.queue_scheduler != null && r.queueScheduler !== (s.queue_scheduler === '1')) ||
     r.adaptivePool !== (s.adaptive_pool === '1') ||
     r.storageReuse !== (s.storage_reuse === '1')
   )) return 'Runtime settings could not be confirmed.'
@@ -345,6 +348,7 @@ function renderOptions(disabled: boolean): string {
       </div>
       ${switchRow('longFirst', 'CPU · start translating long command lists earlier', page.longFirst, disabled)}
       ${switchRow('tableMask', 'CPU · skip unused descriptor slots', page.tableMask, disabled)}
+      ${switchRow('queueScheduler', 'Group queue scans', page.queueScheduler, disabled)}
       ${switchRow('adaptiveSteal', 'CPU · translate short tasks while workers wake up', page.adaptiveSteal, disabled)}
       ${switchRow('smallBatch', 'CPU experiment · small command batches', page.smallBatch, disabled)}
       ${switchRow('adaptivePool', 'RAM · release idle buffers under critical pressure', page.adaptivePool, disabled)}
@@ -466,6 +470,7 @@ function renderDetail(run: BenchmarkRun): string {
     ['Short tasks claimed early', count(resources.adaptiveClaims)],
     ['Long lists started early', count(resources.longListPicks)],
     ['Descriptor slots skipped', count(resources.tableSlotsSkipped)],
+    ['Queue scans avoided', count(resources.queueCombined)],
     ['Memory released early', bytes(resources.adaptiveRetiredBytes)],
     ['Game page faults (includes soft faults)', count(resources.pageFaults)],
     ['Streaming source reads', bytes(resources.storageReadBytes)],
@@ -600,6 +605,7 @@ async function start(): Promise<void> {
       longFirst: page.longFirst,
       compareExperiments: page.compareExperiments,
       tableMask: page.tableMask,
+      queueScheduler: page.queueScheduler,
       adaptivePool: page.adaptivePool,
       storageReuse: page.storageReuse,
       smallBatch: page.smallBatch,
@@ -775,6 +781,7 @@ function onChange(event: Event): void {
     else if (data.benchSwitch === 'longFirst') page.longFirst = checked
     else if (data.benchSwitch === 'compareExperiments') page.compareExperiments = checked
     else if (data.benchSwitch === 'tableMask') page.tableMask = checked
+    else if (data.benchSwitch === 'queueScheduler') page.queueScheduler = checked
     else if (data.benchSwitch === 'adaptivePool') page.adaptivePool = checked
     else if (data.benchSwitch === 'storageReuse') page.storageReuse = checked
     else if (data.benchSwitch === 'lowMemory') page.lowMemory = checked

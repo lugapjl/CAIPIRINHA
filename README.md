@@ -87,6 +87,7 @@ In **System → Benchmark**, choose **Automatic** and leave all experiment switc
 | Experiment | What changes | What to check in `resources.json` → `summary` |
 | --- | --- | --- |
 | Command translation threads | Automatic, 4, 5 or 6 workers | `translatorsStarted` and `translatorTarget` |
+| Group queue scans | Combine concurrent requests before a scan starts. Forced presents always run. For manual play use `LARP_QUEUE_SCHEDULER=1` with `LARP_OPT_RELEASE_HELD` off. | `queueScheduler`, `queueCombined`, `queueWaitUs`, `queueHoldUs`, `prepUs` and `thinWaitUs`. See the per-frame breakdown in `VIdra.md`. |
 | CPU · start translating long command lists earlier | Look up to 24 queued lists ahead and use spare translation capacity during submission. Enable with `LARP_THIN_LONG_FIRST=1` for manual play. | `longFirst` and `longListPicks` |
 | CPU · skip unused descriptor slots | Track temporary descriptor tables with a bit mask and check only possible overlaps on lists with up to 64 slots per binding point. Requires unified binding, enabled by default. | `tableMask` and `tableSlotsSkipped` |
 | CPU · translate short tasks while workers wake up | The submitting thread may take one short surplus task from its own batch | `adaptiveClaims` |

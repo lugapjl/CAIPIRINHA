@@ -136,6 +136,8 @@ pub struct Request {
     #[serde(default)]
     table_mask: bool,
     #[serde(default)]
+    queue_scheduler: bool,
+    #[serde(default)]
     adaptive_pool: bool,
     #[serde(default)]
     storage_reuse: bool,
@@ -216,6 +218,21 @@ struct ResourceSummary {
     long_list_picks: Option<u64>,
     table_mask: Option<bool>,
     table_slots_skipped: Option<u64>,
+    queue_scheduler: Option<bool>,
+    thin_short_wait: Option<bool>,
+    queue_frames: Option<u64>,
+    queue_wait_us: Option<u64>,
+    queue_hold_us: Option<u64>,
+    queue_scans: Option<u64>,
+    queue_entries: Option<u64>,
+    queue_passes: Option<u64>,
+    queue_deferred: Option<u64>,
+    queue_combined: Option<u64>,
+    prep_us: Option<u64>,
+    thin_wait_us: Option<u64>,
+    thin_inline_us: Option<u64>,
+    thin_sleep_us: Option<u64>,
+    thin_dependency_us: Option<u64>,
     adaptive_pool: Option<bool>,
     adaptive_samples: Option<u64>,
     adaptive_retired_bytes: Option<u64>,
@@ -309,10 +326,14 @@ fn partial_counters(dir: &Path, outcome: &Outcome) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn result_write_blocked(dir: &Path) -> bool {
-    let Ok(log) = fs::read_to_string(dir.join("runner-errors.log")) else {
-        return false;
-    };
+fn result_write_blocked(dir: &Path, message: Option<&str>) -> bool {
+    message.is_some_and(write_conflict)
+        || fs::read_to_string(dir.join("runner-errors.log"))
+            .is_ok_and(|log| write_conflict(&log))
+}
+
+#[cfg(windows)]
+fn write_conflict(log: &str) -> bool {
     let lower = log.to_ascii_lowercase();
     lower.contains("run.tmp")
         && lower.contains("run.json")
@@ -420,7 +441,12 @@ pub fn overview(base: &Path, control: &Control, cache_dir: &Path) -> Overview {
         .into_iter()
         .filter_map(|path| {
             let mut meta: Metadata = read_json(&path.join("vodka.json"))?;
-            let saved = report::<Report>(&path);
+            // Avoid opening VIrage's destination while it is replacing it.
+            let saved = if active && meta.status == "running" {
+                None
+            } else {
+                report::<Report>(&path)
+            };
             if !active && meta.status == "running" {
                 meta.status = "interrupted".to_owned();
             }
@@ -1266,7 +1292,7 @@ pub fn run(
                     if request.compare_experiments
                         && attempt == 0
                         && !cancel.is_cancelled()
-                        && result_write_blocked(&dir) =>
+                        && result_write_blocked(&dir, meta.message.as_deref()) =>
                 {
                     continue;
                 }
@@ -1378,6 +1404,14 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("1"), "{error}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn detects_result_conflict_without_stderr() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(result_write_blocked(dir.path(), Some("[WinError 5] Acesso negado: 'run.tmp' -> 'run.json'")));
+        assert!(!result_write_blocked(dir.path(), Some("[WinError 5] Acesso negado: 'game.exe'")));
     }
 
     #[cfg(windows)]

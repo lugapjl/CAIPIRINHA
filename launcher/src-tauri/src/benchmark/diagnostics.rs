@@ -10,6 +10,7 @@ pub(super) fn configure(runner: &mut Command, request: &Request, snapshot: &mut 
     for (key, env, enabled) in [
         ("long_first", "LARP_THIN_LONG_FIRST", request.long_first),
         ("table_mask", "LARP_THIN_TABLE_MASK", request.table_mask),
+        ("queue_scheduler", "LARP_QUEUE_SCHEDULER", request.queue_scheduler),
         (
             "adaptive_steal",
             "LARP_THIN_ADAPTIVE_STEAL",
@@ -68,6 +69,19 @@ pub(super) struct RuntimeSample {
     adaptive_claims: Option<u64>,
     long_list_picks: Option<u64>,
     table_slots_skipped: Option<u64>,
+    queue_wait_us: Option<u64>,
+    frames: Option<u64>,
+    queue_hold_us: Option<u64>,
+    queue_scans: Option<u64>,
+    queue_entries: Option<u64>,
+    queue_passes: Option<u64>,
+    queue_deferred: Option<u64>,
+    queue_combined: Option<u64>,
+    prep_us: Option<u64>,
+    thin_wait_us: Option<u64>,
+    thin_inline_us: Option<u64>,
+    thin_sleep_us: Option<u64>,
+    thin_dependency_us: Option<u64>,
     adaptive_samples: Option<u64>,
     adaptive_retired_bytes: Option<u64>,
     adaptive_retired_blocks: Option<u64>,
@@ -203,11 +217,34 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
                 reused_bytes: field(line, "reused_bytes"),
                 exact_matches: field(line, "exact_matches"),
             });
+        } else if line.contains("benchmark: translation sample") {
+            if let Some(sample) = out.runtime.last_mut()
+                && field(line, "qpc_ns") == Some(sample.qpc_ns)
+            {
+                sample.thin_inline_us = field(line, "thin_inline_us");
+                sample.thin_sleep_us = field(line, "thin_sleep_us");
+                sample.thin_dependency_us = field(line, "thin_dependency_us");
+            }
         } else if line.contains("benchmark: runtime sample") {
             let Some(qpc_ns) = field(line, "qpc_ns").filter(|t| in_flight(*t)) else {
                 return;
             };
+            summary.queue_scheduler = field(line, "queue_scheduler");
+            summary.thin_short_wait = field(line, "thin_short_wait");
             out.runtime.push(RuntimeSample {
+                queue_wait_us: field(line, "queue_wait_us"),
+                frames: field(line, "frames"),
+                queue_hold_us: field(line, "queue_hold_us"),
+                queue_scans: field(line, "queue_scans"),
+                queue_entries: field(line, "queue_entries"),
+                queue_passes: field(line, "queue_passes"),
+                queue_deferred: field(line, "queue_deferred"),
+                queue_combined: field(line, "queue_combined"),
+                prep_us: field(line, "prep_us"),
+                thin_wait_us: field(line, "thin_wait_us"),
+                thin_inline_us: None,
+                thin_sleep_us: None,
+                thin_dependency_us: None,
                 qpc_ns,
                 queue_busy_pct: field::<f64>(line, "queue_busy_pct")
                     .filter(|p| (0.0..=100.0).contains(p)),
@@ -286,6 +323,23 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
     summary.adaptive_claims = delta(&out.runtime, |r| r.adaptive_claims);
     summary.long_list_picks = delta(&out.runtime, |r| r.long_list_picks);
     summary.table_slots_skipped = delta(&out.runtime, |r| r.table_slots_skipped);
+    summary.queue_wait_us = delta(&out.runtime, |r| r.queue_wait_us);
+    // Each sample reports frames since the previous sample. The first
+    // establishes the counter baseline and its frames precede the deltas.
+    summary.queue_frames = out.runtime.iter().skip(1)
+        .try_fold(0u64, |sum, r| sum.checked_add(r.frames?))
+        .filter(|&count| count > 0);
+    summary.queue_hold_us = delta(&out.runtime, |r| r.queue_hold_us);
+    summary.queue_scans = delta(&out.runtime, |r| r.queue_scans);
+    summary.queue_entries = delta(&out.runtime, |r| r.queue_entries);
+    summary.queue_passes = delta(&out.runtime, |r| r.queue_passes);
+    summary.queue_deferred = delta(&out.runtime, |r| r.queue_deferred);
+    summary.queue_combined = delta(&out.runtime, |r| r.queue_combined);
+    summary.prep_us = delta(&out.runtime, |r| r.prep_us);
+    summary.thin_wait_us = delta(&out.runtime, |r| r.thin_wait_us);
+    summary.thin_inline_us = delta(&out.runtime, |r| r.thin_inline_us);
+    summary.thin_sleep_us = delta(&out.runtime, |r| r.thin_sleep_us);
+    summary.thin_dependency_us = delta(&out.runtime, |r| r.thin_dependency_us);
     summary.adaptive_samples = delta(&out.runtime, |r| r.adaptive_samples);
     summary.adaptive_retired_bytes = delta(&out.runtime, |r| r.adaptive_retired_bytes);
     summary.storage_read_bytes = delta(&out.streaming, |r| r.read_bytes);
@@ -355,6 +409,7 @@ fn exclusion(meta: &Metadata) -> Option<&'static str> {
         || s.adaptive_steal != requested("adaptive_steal")
         || s.long_first != requested("long_first")
         || s.table_mask != requested("table_mask")
+        || s.queue_scheduler != requested("queue_scheduler")
         || s.adaptive_pool != requested("adaptive_pool")
         || s.storage_reuse != requested("storage_reuse")
     {
@@ -540,6 +595,27 @@ pub(super) fn write_report(dir: &Path, meta: &Metadata, frames: &[FrameContext])
         );
         let _ = writeln!(
             doc,
+            "## Filas durante o percurso\n\n- Agrupamento solicitado / efetivo — {} / {}\n- Espera curta de tradução efetiva — {}\n- Pedidos agrupados — {}\n- Passagens / filas visitadas / entradas processadas — {} / {} / {}\n- Espera por RELEASING / processamento sob o bloqueio (µs) — {} / {}\n- Preparação / tradução e espera (µs) — {} / {}\n\nTempos acumulados entre as amostras inicial e final. As esperas podem se sobrepor entre threads.\n",
+            setting("queue_scheduler"), switch(s.queue_scheduler), switch(s.thin_short_wait), show(s.queue_combined),
+            show(s.queue_passes), show(s.queue_scans), show(s.queue_entries),
+            show(s.queue_wait_us), show(s.queue_hold_us), show(s.prep_us), show(s.thin_wait_us)
+        );
+        if let Some(n) = s.queue_frames.filter(|&n| n > 0) {
+            let per_frame = |us: Option<u64>| {
+                us.map_or("—".into(), |v| format!("{:.3}", v as f64 / 1000.0 / n as f64))
+            };
+            let _ = writeln!(
+                doc,
+                "Médias em ms por quadro ({n} quadros)\n\n| Espera pelo bloqueio | Processamento das filas | Preparação | Tradução e espera |\n| ---: | ---: | ---: | ---: |\n| {} | {} | {} | {} |\n",
+                per_frame(s.queue_wait_us), per_frame(s.queue_hold_us),
+                per_frame(s.prep_us), per_frame(s.thin_wait_us)
+            );
+            let _ = writeln!(doc,
+                "Tradução na thread de envio — {} ms/quadro. Espera bloqueada — {} ms/quadro, dos quais {} ms/quadro por dependências entre envios. Esses tempos podem se sobrepor entre threads.\n",
+                per_frame(s.thin_inline_us), per_frame(s.thin_sleep_us), per_frame(s.thin_dependency_us));
+        }
+        let _ = writeln!(
+            doc,
             "## Memória e streaming durante o percurso\n\n- Liberação adaptativa — {}\n- Amostras críticas da política adaptativa — {}\n- Total liberado antecipadamente (MiB) — {}\n- Capacidade dos buffers reutilizados / sem acerto (MiB) — {} / {}\n- Faltas de página do jogo — {}\n- Reutilização de alocações de streaming — {}\n- Alocações Arc reutilizadas — {}\n- Leituras dos arquivos de origem (MiB) — {}\n- Tempo acumulado de zlib / BCPack (s) — {} / {}\n- Requisições de streaming com falha — {}\n\nOs totais cobrem o intervalo entre a primeira e a última amostra do percurso. Faltas de página incluem as resolvidas em RAM. Leituras podem vir do cache do sistema. A descompressão soma o tempo de threads que podem trabalhar em paralelo.\n",
             switch(s.adaptive_pool),
             show(s.adaptive_samples),
@@ -592,10 +668,12 @@ mod tests {
             "mips: read pool configuration read_pool_enabled=true read_critical_limit_mb=128 read_pool_adaptive=false\n",
             "dstorage: workers dstorage_reuse=false\n",
             "benchmark: runtime sample qpc_ns=99 adaptive_claims=1 page_faults=1\n",
-            "benchmark: runtime sample qpc_ns=100 adaptive_claims=10 long_list_picks=7 page_faults=90 pool_hits=40\n",
+            "benchmark: runtime sample qpc_ns=100 adaptive_claims=10 long_list_picks=7 page_faults=90 pool_hits=40 queue_scheduler=false queue_combined=8 queue_wait_us=100\n",
+            "benchmark: translation sample qpc_ns=100 thin_inline_us=10 thin_sleep_us=30 thin_dependency_us=5\n",
             "benchmark: streaming sample qpc_ns=100 read_bytes=850 failed=0\n",
             "hitch: frame context qpc_ns=150 hitch=true dt_us=92000 faults=17\n",
-            "benchmark: runtime sample qpc_ns=200 adaptive_claims=16 long_list_picks=29 page_faults=110 pool_hits=60\n",
+            "benchmark: runtime sample qpc_ns=200 frames=25 adaptive_claims=16 long_list_picks=29 page_faults=110 pool_hits=60 queue_scheduler=false thin_short_wait=true queue_combined=8 queue_wait_us=125\n",
+            "benchmark: translation sample qpc_ns=200 thin_inline_us=50 thin_sleep_us=60 thin_dependency_us=15\n",
             "benchmark: streaming sample qpc_ns=200 read_bytes=1024 failed=0\n",
             "benchmark: streaming sample qpc_ns=201 read_bytes=2048 failed=2\n",
             "hitch: frame context qpc_ns=201 hitch=true dt_us=220000\n",
@@ -610,6 +688,10 @@ mod tests {
         };
         collect(dir.path(), &mut report);
         let summary = report.summary;
+        assert_eq!(summary.thin_short_wait, Some(true));
+        assert_eq!(summary.thin_inline_us, Some(40));
+        assert_eq!(summary.thin_sleep_us, Some(30));
+        assert_eq!(summary.thin_dependency_us, Some(10));
         assert_eq!(summary.adaptive_claims, Some(6));
         assert_eq!(summary.long_list_picks, Some(22));
         assert_eq!(summary.page_faults, Some(20));
@@ -636,6 +718,10 @@ mod tests {
         assert_eq!(env_value(&runner, "LARP_THIN_THREADS"), Some("0"));
         assert_eq!(env_value(&runner, "LARP_THIN_LONG_FIRST"), Some("1"));
         assert_eq!(env_value(&runner, "LARP_THIN_TABLE_MASK"), Some("0"));
+        assert_eq!(env_value(&runner, "LARP_QUEUE_SCHEDULER"), Some("0"));
+        assert_eq!(summary.queue_wait_us, Some(25));
+        assert_eq!(summary.queue_frames, Some(25));
+        assert_eq!(summary.queue_combined, Some(0));
         assert_eq!(env_value(&runner, "LARP_DSTORAGE_REUSE"), Some("0"));
         assert_eq!(env_value(&runner, "LARP_THIN_ADAPTIVE_STEAL"), Some("1"));
         meta.resources = Some(summary);

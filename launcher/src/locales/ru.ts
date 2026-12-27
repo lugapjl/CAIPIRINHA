@@ -1,5 +1,7 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
+  "Group queue scans": "Объединять проверки очередей",
+  "Queue scans avoided": "Пропущено проверок очередей",
   "Simple": "Простая",
   "Settings menu key": "Клавиша меню настроек",
   "First-person key": "Клавиша вида от первого лица",

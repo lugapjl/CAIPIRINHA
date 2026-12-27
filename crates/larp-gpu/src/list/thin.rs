@@ -1004,6 +1004,13 @@ const SPINNERS_MOST: usize = 2;
 /// records) or a submitter (before a list about to end) watches for the next
 /// step before it sleeps. Off by default: it trades processor time for wakes,
 /// which only a run on the machine can price.
+pub(crate) fn short_wait_enabled() -> bool {
+    static SHORT_WAIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SHORT_WAIT.get_or_init(|| larp_core::switch::is_on(
+        std::env::var("LARP_THIN_SHORT_WAIT").ok().as_deref()
+    ))
+}
+
 fn spin_us() -> u32 {
     static US: OnceLock<u32> = OnceLock::new();
     *US.get_or_init(|| spin_us_from(std::env::var("LARP_THIN_SPIN_US").ok().as_deref()))
@@ -3713,6 +3720,11 @@ fn claim_pending(
     if ready.is_empty() || smallest && active < workers {
         return None;
     }
+    // With one candidate, membership alone determines the winner. Avoid
+    // reading every worker's remaining work while holding READY.
+    if smallest && ready.len() == 1 && crate::queue::scheduler_enabled() {
+        return claim_single(ready, pending);
+    }
     // The smallest is usually still queued. Avoid a search of READY
     // for every larger entry while holding the worker admission lock.
     if smallest && let Some(lightest) = pending.iter().min_by_key(|r| r.remaining_work())
@@ -3734,6 +3746,18 @@ fn claim_pending(
         }
     }
     ready.remove(best?.0)
+}
+
+fn claim_single(
+    ready: &mut VecDeque<Arc<Recording>>,
+    pending: &[Arc<Recording>],
+) -> Option<Arc<Recording>> {
+    debug_assert_eq!(ready.len(), 1);
+    if pending.iter().any(|rec| Arc::ptr_eq(rec, &ready[0])) {
+        ready.pop_front()
+    } else {
+        None
+    }
 }
 
 // Resolve only completed slots, compacting in place. Null direct slots
@@ -4322,6 +4346,8 @@ impl Batch {
         let by_size = largest_first();
         let demand_boost = priority_mode() == PriorityMode::Demand;
         let mut inline_us = 0u64;
+        let benchmark = crate::queue::metrics::enabled();
+        let measure = benchmark || threshold != 0;
         let mut sleep_us = 0u64;
         // Subsets of other_us and sleep_us respectively, in wall time.
         let mut promote_us = 0u64;
@@ -4341,7 +4367,7 @@ impl Batch {
                 }
             }
             let mut run_inline = |rec: Arc<Recording>| {
-                let start = (threshold != 0).then(std::time::Instant::now);
+                let start = measure.then(std::time::Instant::now);
                 rec.run_guarded();
                 if let Some(start) = start {
                     inline_us += start.elapsed().as_micros() as u64;
@@ -4441,7 +4467,7 @@ impl Batch {
                     {
                         let inner = held(&rec.inner);
                         if !settled_unlocked(rec, &inner, placer) {
-                            let start = (threshold != 0).then(std::time::Instant::now);
+                            let start = measure.then(std::time::Instant::now);
                             rec.wait_for_change(inner, true, std::time::Duration::from_millis(2));
                             if let Some(start) = start {
                                 let elapsed = start.elapsed().as_micros() as u64;
@@ -4479,8 +4505,12 @@ impl Batch {
                 let inner = held(&target.inner);
                 if !target.done() && !(gap.is_some() && target.cut.load(Acquire)) {
                     let candidate = tail_boost().map(|tail| (tail, target.owner.load(Acquire)));
-                    let start = (threshold != 0).then(std::time::Instant::now);
-                    let notified = target.wait_for_change(inner, true, std::time::Duration::from_millis(5));
+                    let start = measure.then(std::time::Instant::now);
+                    // Experimental shorter rescan interval. Completion still wakes
+                    // the condition variable immediately in both configurations.
+                    let short = short_wait_enabled();
+                    let timeout = std::time::Duration::from_millis(if short { 1 } else { 5 });
+                    let notified = target.wait_for_change(inner, true, timeout);
                     if let Some(start) = start {
                         sleep_us += start.elapsed().as_micros() as u64;
                         waits += 1;
@@ -4521,6 +4551,9 @@ impl Batch {
         // submits does once the queue has taken these lists: [`Placing`].)
         let total_us = (thin_t0.elapsed().as_micros() as u64).saturating_sub(send_us);
         crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
+        if benchmark {
+            crate::queue::metrics::translation(inline_us, sleep_us, dependency_sleep_us);
+        }
         if threshold != 0 {
             crate::host::trace_translation(inline_us, sleep_us, adaptive_claims);
         }
@@ -5351,6 +5384,7 @@ fn translate_run<'a>(
     Progress { calls, skip, counts }: &mut Progress,
 ) -> Option<(u64, &'a [u64])> {
     for (op, w) in commands {
+        let _measurement = OperationTimer::start(op);
         *calls += 1;
         if *calls % 64 == 0 {
             *skip = recording.abandoned.load(Acquire);
@@ -5575,6 +5609,43 @@ fn translate_run<'a>(
         }
     }
     None
+}
+
+// Diagnostic wall time includes driver calls and descheduling. Categories
+// are disjoint per call, but workers can execute concurrently.
+static OP_NS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+static OP_COUNT: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+
+struct OperationTimer(usize, std::time::Instant);
+impl OperationTimer {
+    fn start(op: u64) -> Option<Self> {
+        if trace_us() == 0 { return None; }
+        let category = match op {
+            plain_op::SET_PIPELINE => 0,
+            TABLE | ROOT_VIEW | plain_op::GRAPHICS_VIEW | plain_op::COMPUTE_VIEW => 1,
+            plain_op::GRAPHICS_CONSTANT | plain_op::COMPUTE_CONSTANT | GRAPHICS_CONSTANTS | COMPUTE_CONSTANTS => 2,
+            plain_op::DRAW | plain_op::DRAW_INDEXED | plain_op::DISPATCH | plain_op::DISPATCH_X | plain_op::DISPATCH_MESH | plain_op::DISPATCH_MESH_X | plain_op::EXECUTE_INDIRECT => 3,
+            _ => 4,
+        };
+        Some(Self(category, std::time::Instant::now()))
+    }
+}
+impl Drop for OperationTimer {
+    fn drop(&mut self) {
+        OP_NS[self.0].fetch_add(self.1.elapsed().as_nanos() as u64, Relaxed);
+        OP_COUNT[self.0].fetch_add(1, Relaxed);
+    }
+}
+
+pub(crate) fn log_operation_sample(qpc_ns: u64) {
+    if trace_us() == 0 { return; }
+    tracing::info!(qpc_ns,
+        pipeline_ns=OP_NS[0].load(Relaxed), pipeline_count=OP_COUNT[0].load(Relaxed),
+        resource_ns=OP_NS[1].load(Relaxed), resource_count=OP_COUNT[1].load(Relaxed),
+        constants_ns=OP_NS[2].load(Relaxed), constants_count=OP_COUNT[2].load(Relaxed),
+        draws_ns=OP_NS[3].load(Relaxed), draws_count=OP_COUNT[3].load(Relaxed),
+        other_ns=OP_NS[4].load(Relaxed), other_count=OP_COUNT[4].load(Relaxed),
+        "benchmark: operation sample");
 }
 
 /// The rest of [`translate`]: a call made on the list itself, not on its
@@ -6528,6 +6599,16 @@ mod scheduler_tests {
             assert_eq!(priority(), -1);
             assert_eq!(REWRITE_PREV_PRIO.get(), None);
         }).join().unwrap();
+    }
+
+    #[test]
+    fn single_candidate_belongs_to_this_submission() {
+        let mine = job(true);
+        let other = job(true);
+        let mut ready = VecDeque::from([mine.clone()]);
+        assert!(claim_single(&mut ready, std::slice::from_ref(&other)).is_none());
+        assert!(Arc::ptr_eq(&claim_single(&mut ready, &[other, mine.clone()]).unwrap(), &mine));
+        assert!(ready.is_empty());
     }
 
     #[test]

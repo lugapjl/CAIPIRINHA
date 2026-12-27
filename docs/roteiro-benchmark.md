@@ -1,8 +1,20 @@
 # VIdra | Comparação de CPU, RAM e streaming
 
+Para validar a gravação no Windows, ative a comparação automática, selecione somente **Agrupar varreduras das filas** e use uma passagem por cenário. Verifique se o controle e o experimento terminaram. Uma falha de acesso ao trocar `run.tmp` por `run.json` permite uma nova tentativa automática. Preserve também a pasta da tentativa que falhou.
+
+Nesta versão, a opção testa em conjunto o agrupamento das varreduras e a seleção direta quando resta uma única tarefa disponível. O contador de varreduras evitadas mede apenas o agrupamento. Para avaliar desempenho, use três pares completos com as mesmas configurações e compare FPS real, 1% low e tempo de quadro p99. No `VIdra.md`, a espera por dependências já faz parte da espera bloqueada. Evite somá-las.
+
 Use a mesma compilação para todas as séries. A opção **3** do `VIdra-Manager.bat` gera o launcher e o runtime juntos. Extraia o pacote em uma pasta limpa, separada da instalação atual. Os ajustes na tela de benchmark só se aplicam às execuções iniciadas por ela.
 
-## Comparação automática recomendada
+## Teste do agendador de filas
+
+Compile o launcher e o runtime juntos pela opção **3**. Em **Sistema → Benchmark**, use Atlantic, Series S, 1920×1080, DLSS Balanced, 6 threads, FPS livre, geração de quadros, VSync e Reflex desligados. Remova as variantes gráficas e desligue o rastreamento. Ative a comparação automática, o aquecimento e três repetições. Marque apenas **Agrupar varreduras das filas**. São oito passagens previstas, incluindo dois aquecimentos. Deixe `LARP_OPT_RELEASE_HELD` desativado, pois ele tem prioridade sobre este experimento.
+
+Abra o último `Comparacao.md` e confira a seção **Filas durante o percurso** dos arquivos `VIdra.md`. Compare os tempos por quadro das rodadas correspondentes. Zero pedidos agrupados indica que o teste não evitou varreduras no intervalo observado. A espera por RELEASING soma várias threads. O tempo de processamento cobre o trabalho de liberação protegido pelo bloqueio. Tradução inclui trabalho local e espera. Esses tempos podem se sobrepor.
+
+Para conferir a imagem, feche o launcher, defina `$env:LARP_QUEUE_SCHEDULER = '1'` no PowerShell e abra o launcher nesse terminal. Repita com `'0'` na mesma cena. Confira movimento, sombras, reflexos, carregamento de texturas e encerramento do jogo. Feche o terminal ao concluir.
+
+## Comparação automática de CPU e streaming
 
 1. Em **Sistema → Benchmark**, escolha **Atlantic**, Series S, 1920×1080, DLSS Balanced e **6 threads**. Mantenha texturas completas, VSync e Reflex desligados e FPS sem limite. Feche programas de captura. Mantenha a janela do jogo em foco.
 2. Remova as variantes gráficas e desligue o rastreamento. Marque **Comparar experimentos automaticamente**, **Execução de aquecimento** e **3 repetições**.

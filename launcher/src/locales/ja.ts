@@ -1,6 +1,8 @@
 // Full Japanese (ja) launcher translations for VIdra.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "Group queue scans": "キューの走査をまとめる",
+  "Queue scans avoided": "省略したキュー走査数",
   "Simple": "シンプル",
   "Settings menu key": "設定メニューのキー",
   "First-person key": "一人称視点のキー",

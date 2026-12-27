@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added an opt-in queue scheduler experiment and a benchmark comparison against the default scheduler. Reports include combined requests and per-frame queue, preparation and translation timings.
+
 ## 1.0.5 - VIdra 1.0.5
 ## 1.0.4 - Overlay visual refresh and safer denoiser patch validation.
 ## 1.0.3 - VIdra 1.0.3

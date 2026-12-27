@@ -1,4 +1,6 @@
 export default {
+  "Group queue scans": "Agrupar revisiones de colas",
+  "Queue scans avoided": "Revisiones de colas evitadas",
   "Simple": "Simple",
   "Settings menu key": "Tecla de ajustes",
   "First-person key": "Tecla de primera persona",

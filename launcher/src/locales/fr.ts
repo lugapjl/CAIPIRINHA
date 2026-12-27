@@ -1,6 +1,8 @@
 // Traduction française du lanceur VIdra.
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
+  "Group queue scans": "Regrouper les analyses des files",
+  "Queue scans avoided": "Analyses des files évitées",
   "Simple": "Simple",
   "Settings menu key": "Touche des paramètres",
   "First-person key": "Touche de vue subjective",

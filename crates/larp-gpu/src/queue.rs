@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::object::{self, E_INVALIDARG, HRESULT, Iid, Object, QUEUE, S_OK, Table, This, guid};
 use crate::resource::PAGEABLE_IIDS;
 
+pub(crate) mod metrics;
+
 const QUEUE_IIDS: [Iid; 4] = [
     guid(
         0x0ec870a6,
@@ -116,7 +118,9 @@ static RELEASE_WAITED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 fn releasing(by: Releaser) -> std::sync::MutexGuard<'static, ()> {
     let waiting = std::time::Instant::now();
     let one = lock(&RELEASING);
-    RELEASE_WAITED[by as usize].fetch_add(waiting.elapsed().as_micros() as u64, Ordering::Relaxed);
+    let elapsed = waiting.elapsed();
+    RELEASE_WAITED[by as usize].fetch_add(elapsed.as_micros() as u64, Ordering::Relaxed);
+    metrics::waited(by, elapsed);
     one
 }
 
@@ -614,6 +618,48 @@ fn hold(this: This, what: impl FnOnce() -> Held) -> bool {
     true
 }
 
+#[cfg(test)]
+mod scheduler_tests;
+
+static SCAN_PENDING: AtomicBool = AtomicBool::new(false);
+static COMBINED_SCANS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn scheduler_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        !crate::renderopt::release_held()
+            && larp_core::switch::is_on(std::env::var("LARP_QUEUE_SCHEDULER").ok().as_deref())
+    })
+}
+
+pub(crate) fn combined_scans() -> u64 {
+    COMBINED_SCANS.load(Ordering::Relaxed)
+}
+
+/// Combine requests already waiting when a scan starts. Each caller still
+/// acquires RELEASING, so a covered caller returns only after its scan has
+/// finished. Nobody borrows a queue pointer outside the original lock.
+fn scheduled_drain<G>(
+    pending: &AtomicBool,
+    all: bool,
+    acquire: impl FnOnce() -> G,
+    drain: impl FnOnce(bool),
+) -> bool {
+    if !all {
+        // RMW keeps all publishers in the release sequence, including those
+        // which found the bit already set.
+        pending.swap(true, Ordering::Release);
+    }
+    let _guard = acquire();
+    // Claim before scanning. An arrival during the scan needs a fresh pass.
+    // A forced Present always runs and never consumes ordinary requests.
+    if !all && !pending.swap(false, Ordering::Acquire) {
+        return false;
+    }
+    drain(all);
+    true
+}
+
 /// Runs what waiting queues hold as far as their fences have been reached
 /// (`all`: all of it), each queue's in the order it was given. Called
 /// where a fence may have moved: after a signal and after a submission (a
@@ -632,8 +678,14 @@ pub(crate) fn release_held(all: bool, by: Releaser) {
         release_held_flagged(all, by);
         return;
     }
+    if scheduler_enabled() {
+        if !scheduled_drain(&SCAN_PENDING, all, || releasing(by), |force| drain_held(force, by)) {
+            COMBINED_SCANS.fetch_add(1, Ordering::Relaxed);
+        }
+        return;
+    }
     let _one = releasing(by);
-    drain_held(all);
+    drain_held(all, by);
 }
 
 /// `LARP_OPT_RELEASE_HELD` (ported from the newer source tree): set by a
@@ -660,6 +712,7 @@ fn release_held_flagged(all: bool, by: Releaser) {
             Ok(g) => g,
             Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => {
+                metrics::deferred(by);
                 return;
             }
         }
@@ -669,7 +722,7 @@ fn release_held_flagged(all: bool, by: Releaser) {
     let mut all = all;
     loop {
         RECHECK.store(false, Ordering::SeqCst);
-        drain_held(all);
+        drain_held(all, by);
         drop(one);
         if !RECHECK.load(Ordering::SeqCst) {
             break;
@@ -736,7 +789,8 @@ fn coalesce_runs<T>(
 }
 
 /// One pass over the waiting queues, [`RELEASING`] held by the caller.
-fn drain_held(all: bool) {
+fn drain_held(all: bool, by: Releaser) {
+    let mut pass = metrics::Pass::begin(by);
     // Whether a queue is left standing at a memory value: the last pass
     // over the queues says (it moves nothing).
     let mut at_value;
@@ -750,6 +804,7 @@ fn drain_held(all: bool) {
             // ([`release`]).
             let held = unsafe { &(*(q as *const Queue)).held };
             let mut held = lock(held);
+            let before = held.len();
             loop {
                 let met = match held.front() {
                     None => break,
@@ -884,6 +939,9 @@ fn drain_held(all: bool) {
                     }
                 }
                 moved = true;
+            }
+            if let Some(pass) = &mut pass {
+                pass.visit(before - held.len());
             }
             if held.is_empty() {
                 let mut waiting = lock(&WAITING);

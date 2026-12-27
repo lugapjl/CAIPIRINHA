@@ -12,6 +12,7 @@ pub(super) fn cases(req: &Request) -> Result<Vec<(&'static str, Request)>> {
     let control = Request {
         long_first: false,
         table_mask: false,
+        queue_scheduler: false,
         adaptive_steal: false,
         small_batch: false,
         adaptive_pool: false,
@@ -35,6 +36,7 @@ pub(super) fn cases(req: &Request) -> Result<Vec<(&'static str, Request)>> {
     }
     experiment!(long_first, "Listas longas");
     experiment!(table_mask, "Máscara de descritores");
+    experiment!(queue_scheduler, "Agrupamento de pedidos das filas");
     experiment!(adaptive_steal, "Tarefas curtas");
     experiment!(small_batch, "Lotes pequenos");
     experiment!(adaptive_pool, "Liberação adaptativa");
@@ -104,9 +106,15 @@ mod tests {
         let mut req = request();
         req.trace_cpu = true;
         assert!(cases(&req).is_err());
+        req.queue_scheduler = true;
+        assert!(cases(&req).is_err());
         req.trace_cpu = false;
         req.long_first = false;
         req.storage_reuse = false;
+        let pair = cases(&req).unwrap();
+        assert_eq!(pair.len(), 2);
+        assert!(!pair[0].1.queue_scheduler && pair[1].1.queue_scheduler);
+        req.queue_scheduler = false;
         assert!(cases(&req).is_err());
         req.compare_experiments = false;
         req.warmup = false;

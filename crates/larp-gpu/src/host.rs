@@ -3280,8 +3280,7 @@ pub fn on_stream_sample(report: fn(u64)) {
 // the launcher alone. Reuse the last device reading, never query it here.
 #[cfg(windows)]
 fn benchmark_sample(busy: f64, frames: u32) {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    if !*ENABLED.get_or_init(|| larp_core::switch::on("LARP_LOG_BENCHMARK")) {
+    if !crate::queue::metrics::enabled() {
         return;
     }
     let Some(qpc_ns) = hitch_history::qpc_ns() else { return };
@@ -3291,8 +3290,15 @@ fn benchmark_sample(busy: f64, frames: u32) {
     }
     let [budget, used, shared] = CARD_MEMORY.each_ref().map(|v| v.load(Ordering::Relaxed));
     let pool = crate::mips::read_pool_stats();
+    let queue = crate::queue::metrics::sample(qpc_ns);
     tracing::info!(
         qpc_ns, frames, queue_busy_pct = busy.is_finite().then_some(busy),
+        queue_scheduler = crate::queue::scheduler_enabled(), queue_combined = crate::queue::combined_scans(),
+        queue_wait_us = queue.wait_us, queue_hold_us = queue.hold_us,
+        queue_scans = queue.scans, queue_entries = queue.entries,
+        queue_passes = queue.passes, queue_deferred = queue.deferred,
+        prep_us = queue.prep_us, thin_wait_us = queue.thin_wait_us,
+        thin_short_wait = crate::list::short_wait_enabled(),
         adaptive_claims = ADAPTIVE_CLAIMS.load(Ordering::Relaxed),
         long_list_picks = LONG_LIST_PICKS.load(Ordering::Relaxed),
         table_slots_skipped = crate::draw::table_slots_skipped(),
@@ -3307,6 +3313,8 @@ fn benchmark_sample(busy: f64, frames: u32) {
         vram_bytes = (budget > 0).then_some(used), budget_bytes = (budget > 0).then_some(budget),
         shared_bytes = (budget > 0).then_some(shared), "benchmark: runtime sample"
     );
+    crate::queue::metrics::log_translation(qpc_ns);
+    crate::list::log_operation_sample(qpc_ns);
 }
 
 /// For the frame-rate line: [`CARD_CLOCK_US`] per frame, `ms` being the
@@ -22573,6 +22581,7 @@ impl Meter {
     /// Counts a presented frame.
     fn frame(&mut self, hwnd: HWND, now: std::time::Instant) {
         let h_us = HITCH_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
+        crate::queue::metrics::frame(h_us[HITCH_PREP], h_us[HITCH_THIN_WAIT]);
         let paced_us = crate::frame::take_paced_us(h_us[HITCH_FRAME_WAIT]);
         #[cfg(feature = "diagnostics")]
         let fence_waits = crate::fence::waits::drain();

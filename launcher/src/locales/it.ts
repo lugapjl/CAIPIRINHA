@@ -1,4 +1,6 @@
 export default {
+  "Group queue scans": "Raggruppa scansioni delle code",
+  "Queue scans avoided": "Scansioni delle code evitate",
   "Simple": "Semplice",
   "Settings menu key": "Tasto impostazioni",
   "First-person key": "Tasto prima persona",
