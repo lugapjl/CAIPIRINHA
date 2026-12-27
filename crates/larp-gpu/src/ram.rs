@@ -202,12 +202,29 @@ pub(crate) fn second(low: bool, headroom: Option<(u64, u64)>) -> bool {
 
 /// Once, when the device is made.
 pub(crate) fn start() {
+    crate::mips::critical_read_pool_limit();
     line("at the start");
 }
 
 /// At the title's exit: what no line has said yet. Only the counters: a
 /// driver that hangs must not hold up the exit.
 pub(crate) fn end() {
+    let pool = crate::mips::read_pool_stats();
+    if pool.limited_samples != 0 || pool.adaptive_samples != 0 {
+        tracing::info!(
+            read_pool_hits = pool.hits,
+            read_pool_misses = pool.misses,
+            read_pool_hits_bytes = pool.hits_bytes,
+            read_pool_misses_bytes = pool.misses_bytes,
+            read_pool_limited_samples = pool.limited_samples,
+            read_pool_limit_rejections = pool.limit_rejections,
+            read_pool_limit_rejected_bytes = pool.limit_rejected_bytes,
+            read_pool_adaptive_samples = pool.adaptive_samples,
+            read_pool_adaptive_retired_blocks = pool.adaptive_retired_blocks,
+            read_pool_adaptive_retired_bytes = pool.adaptive_retired_bytes,
+            "mips: critical read pool totals"
+        );
+    }
     if given() {
         let [pages, reads, heaps, empty] = take_given_mb();
         tracing::info!(
@@ -235,7 +252,7 @@ fn line(when: &str) {
     let m = memory().unwrap_or_default();
     let (working_set, private) = process();
     let (held, held_free) = crate::hostmem::pc();
-    let (read_return_limit_mb, read_pool_hits, read_pool_misses) = crate::mips::read_pool_stats();
+    let pool = crate::mips::read_pool_stats();
     let [pages, reads, heaps, empty] = take_given_mb();
     tracing::info!(
         pressure = when,
@@ -249,9 +266,17 @@ fn line(when: &str) {
         of_them_free_mb = mb(held_free),
         held_pages_mb = ?crate::pager::kept_bytes().map(mb),
         held_reads_mb = ?crate::mips::read_pool_bytes().map(mb),
-        read_return_limit_mb,
-        read_pool_hits,
-        read_pool_misses,
+        read_return_limit_mb = pool.limit_mb,
+        read_pool_hits = pool.hits,
+        read_pool_misses = pool.misses,
+        read_pool_hits_bytes = pool.hits_bytes,
+        read_pool_misses_bytes = pool.misses_bytes,
+        read_pool_limited_samples = pool.limited_samples,
+        read_pool_limit_rejections = pool.limit_rejections,
+        read_pool_limit_rejected_bytes = pool.limit_rejected_bytes,
+        read_pool_adaptive_samples = pool.adaptive_samples,
+        read_pool_adaptive_retired_blocks = pool.adaptive_retired_blocks,
+        read_pool_adaptive_retired_bytes = pool.adaptive_retired_bytes,
         driver_cache_mapped_mb = crate::drivercache::last_mapped_mb(),
         card_copies = crate::host::shadow_ram_ok(),
         let_go_pages_mb = pages,

@@ -8,6 +8,30 @@ export interface BenchmarkSummary {
 }
 
 export interface BenchmarkResourceSummary {
+  runtimeSamples?: number | null
+  queueBusyAvgPct?: number | null
+  smallBatchEnabled?: boolean | null
+  translatorTarget?: number | null
+  translatorsStarted?: number | null
+  adaptiveSteal?: boolean | null
+  adaptiveClaims?: number | null
+  adaptivePool?: boolean | null
+  adaptiveSamples?: number | null
+  adaptiveRetiredBytes?: number | null
+  storageReuse?: boolean | null
+  storageReadBytes?: number | null
+  storageReusedBuffers?: number | null
+  storageFailed?: number | null
+  inflateNs?: number | null
+  unpackNs?: number | null
+  pageFaults?: number | null
+  poolHitsBytes?: number | null
+  poolMissesBytes?: number | null
+  tracedHitches?: number | null
+  criticalLimitMb?: number | null
+  limitedSamples?: number | null
+  limitRejections?: number | null
+  workingSetPeakBytes?: number | null
   samples: number
   systemCpuAvgPct: number | null
   systemCpuPeakPct: number | null
@@ -75,6 +99,13 @@ export interface BenchmarkOverview {
 }
 
 export interface BenchmarkRequest {
+  translators: number
+  adaptiveSteal: boolean
+  adaptivePool: boolean
+  storageReuse: boolean
+  smallBatch: boolean
+  lowMemory: boolean
+  traceCpu: boolean
   track: string
   repeats: number
   warmup: boolean

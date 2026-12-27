@@ -480,28 +480,94 @@ const POOL_CLASSES: usize = 20;
 /// The most bytes the pool keeps for later buffers.
 const POOL_BYTES: usize = 128 << 20;
 static POOL_LIMIT: AtomicUsize = AtomicUsize::new(POOL_BYTES);
+static POOL_LIMITED_SAMPLES: AtomicU64 = AtomicU64::new(0);
+static POOL_LIMIT_REJECTIONS: AtomicU64 = AtomicU64::new(0);
+static POOL_LIMIT_REJECTED_BYTES: AtomicU64 = AtomicU64::new(0);
+static POOL_ADAPTIVE_LIMIT: AtomicUsize = AtomicUsize::new(0);
+static POOL_ADAPTIVE_RESET: AtomicBool = AtomicBool::new(false);
+static POOL_ADAPTIVE_SAMPLES: AtomicU64 = AtomicU64::new(0);
+static POOL_ADAPTIVE_RETIRED_BLOCKS: AtomicU64 = AtomicU64::new(0);
+static POOL_ADAPTIVE_RETIRED_BYTES: AtomicU64 = AtomicU64::new(0);
+
+fn adaptive_read_pool() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| larp_core::switch::is_on(std::env::var("LARP_MIPS_ADAPTIVE_POOL").ok().as_deref()))
+}
+
+/// Resolve once at startup, even on a host that never enters critical pressure.
+/// A missing or malformed override must be distinguishable from an explicit 128.
+pub(crate) fn critical_read_pool_limit() -> usize {
+    static LIMIT: OnceLock<usize> = OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        let (limit, source) = match std::env::var("LARP_MIPS_CRITICAL_POOL_MB") {
+            Ok(raw) => match raw.trim().parse::<usize>() {
+                Ok(mb) if mb <= POOL_BYTES >> 20 => (mb << 20, "env"),
+                _ => (POOL_BYTES, "invalid"),
+            },
+            Err(std::env::VarError::NotPresent) => (POOL_BYTES, "default"),
+            Err(_) => (POOL_BYTES, "invalid"),
+        };
+        tracing::info!(
+            read_pool_enabled = read_pool(),
+            read_pool_config = source,
+            read_critical_limit_mb = limit >> 20,
+            read_pool_adaptive = adaptive_read_pool(),
+            "mips: read pool configuration"
+        );
+        limit
+    })
+}
 
 /// Opt-in cap on returns during critical host pressure. Existing blocks
 /// stay available for reuse and age out via the bounded idle sweep.
 pub(crate) fn read_pool_pressure(critical: bool) {
-    static CRITICAL_LIMIT: OnceLock<usize> = OnceLock::new();
-    let limit = if critical {
-        *CRITICAL_LIMIT.get_or_init(|| {
-            std::env::var("LARP_MIPS_CRITICAL_POOL_MB")
-                .ok()
-                .and_then(|s| s.trim().parse::<usize>().ok())
-                .filter(|&mb| mb <= POOL_BYTES >> 20)
-                .map_or(POOL_BYTES, |mb| mb << 20)
-        })
-    } else {
-        POOL_BYTES
-    };
+    let limit = if critical { critical_read_pool_limit() } else { POOL_BYTES };
     POOL_LIMIT.store(limit, Relaxed);
+    if limit < POOL_BYTES && read_pool() {
+        POOL_LIMITED_SAMPLES.fetch_add(1, Relaxed);
+    }
+    // The experiment never changes the cap. A zero cap already rejects
+    // every return and has no space to reserve for a subsequent burst.
+    let adaptive = critical && limit != 0 && adaptive_read_pool() && read_pool();
+    if adaptive {
+        POOL_ADAPTIVE_LIMIT.store(limit, Relaxed);
+        POOL_ADAPTIVE_SAMPLES.fetch_add(1, Relaxed);
+    } else if POOL_ADAPTIVE_LIMIT.swap(0, Relaxed) != 0 {
+        // A normal second need not call trim_read_pool at all. Discard
+        // stale samples when the next sweep acquires the lock.
+        POOL_ADAPTIVE_RESET.store(true, Relaxed);
+    }
 }
 
-/// Return cap and cumulative counts for comparing retention policies.
-pub(crate) fn read_pool_stats() -> (usize, u64, u64) {
-    (POOL_LIMIT.load(Relaxed) >> 20, POOL_HITS.load(Relaxed), POOL_MISSES.load(Relaxed))
+/// Lock-free snapshot, also safe on exit. Counts accumulate across pressure cycles.
+pub(crate) struct ReadPoolStats {
+    pub(crate) limit_mb: usize,
+    pub(crate) hits: u64,
+    pub(crate) misses: u64,
+    pub(crate) hits_bytes: u64,
+    pub(crate) misses_bytes: u64,
+    pub(crate) limited_samples: u64,
+    pub(crate) limit_rejections: u64,
+    pub(crate) limit_rejected_bytes: u64,
+    pub(crate) adaptive_samples: u64,
+    pub(crate) adaptive_retired_blocks: u64,
+    pub(crate) adaptive_retired_bytes: u64,
+}
+
+pub(crate) fn read_pool_stats() -> ReadPoolStats {
+    ReadPoolStats {
+        limit_mb: POOL_LIMIT.load(Relaxed) >> 20,
+        hits: POOL_HITS.load(Relaxed),
+        misses: POOL_MISSES.load(Relaxed),
+        hits_bytes: POOL_HITS_BYTES.load(Relaxed),
+        misses_bytes: POOL_MISSES_BYTES.load(Relaxed),
+        limited_samples: POOL_LIMITED_SAMPLES.load(Relaxed),
+        limit_rejections: POOL_LIMIT_REJECTIONS.load(Relaxed),
+        limit_rejected_bytes: POOL_LIMIT_REJECTED_BYTES.load(Relaxed),
+        adaptive_samples: POOL_ADAPTIVE_SAMPLES.load(Relaxed),
+        adaptive_retired_blocks: POOL_ADAPTIVE_RETIRED_BLOCKS.load(Relaxed),
+        adaptive_retired_bytes: POOL_ADAPTIVE_RETIRED_BYTES.load(Relaxed),
+    }
 }
 
 /// The class of a buffer of `len` bytes and its block's size; None past
@@ -521,6 +587,9 @@ struct Pool {
     /// Prefix that also survived the previous window, before any takes
     /// this window. Only the intersection of both prefixes can be freed.
     idle: [usize; POOL_CLASSES],
+    /// Free counts at the previous two high-occupancy samples. Reuse or
+    /// retirement invalidates both samples for that entire size class.
+    cold: Option<[[usize; 2]; POOL_CLASSES]>,
     ticks_left: u8,
     bytes: usize,
 }
@@ -531,6 +600,7 @@ impl Pool {
             free: [const { Vec::new() }; POOL_CLASSES],
             untouched: [0; POOL_CLASSES],
             idle: [0; POOL_CLASSES],
+            cold: None,
             ticks_left: 0,
             bytes: 0,
         }
@@ -540,6 +610,9 @@ impl Pool {
     fn take(&mut self, class: usize, cap: usize) -> Option<usize> {
         let free = self.free.get_mut(class)?;
         let at = free.pop()?;
+        if let Some(cold) = &mut self.cold {
+            cold[class] = [0; 2];
+        }
         self.untouched[class] = self.untouched[class].min(free.len());
         self.bytes -= cap;
         Some(at)
@@ -549,6 +622,12 @@ impl Pool {
     /// caller frees it) when it would exceed the current retention limit.
     fn give(&mut self, class: usize, cap: usize, at: usize) -> bool {
         if self.bytes + cap > POOL_LIMIT.load(Relaxed) {
+            // Count only returns the normal limit would accept at this occupancy.
+            // Repeatedly returning a size class can count its capacity many times.
+            if self.bytes + cap <= POOL_BYTES {
+                POOL_LIMIT_REJECTIONS.fetch_add(1, Relaxed);
+                POOL_LIMIT_REJECTED_BYTES.fetch_add(cap as u64, Relaxed);
+            }
             return false;
         }
         let Some(free) = self.free.get_mut(class) else { return false };
@@ -557,7 +636,31 @@ impl Pool {
         true
     }
 
-    fn retire_idle(&mut self, retired: &mut [usize]) -> Option<(usize, usize)> {
+    /// When the pool stays above 75% of its critical cap, make room for
+    /// recurring sizes. A class must have gone two full intervals without
+    /// a single hit. Keep its last spare until the ordinary sweep is due.
+    fn cold_surplus(&mut self, limit: usize) -> Option<(usize, usize)> {
+        let target = limit * 3 / 4;
+        if limit == 0 || self.bytes <= target {
+            self.cold = None;
+            return None;
+        }
+        let cold = self.cold.get_or_insert_with(|| [[0; 2]; POOL_CLASSES]);
+        let mut candidate = None;
+        for i in (0..POOL_CLASSES).rev() {
+            let [older, recent] = cold[i];
+            cold[i] = [recent, self.free[i].len()];
+            if older > 1 && candidate.is_none() {
+                let cap = 1usize << (POOL_MIN_SHIFT as usize + i);
+                let needed = (self.bytes - target).div_ceil(cap);
+                candidate = Some((i, (older - 1).min(needed)));
+            }
+        }
+        candidate
+    }
+
+    /// Returns count, class capacity, and whether this was an early sweep.
+    fn retire_idle(&mut self, retired: &mut [usize], adaptive_limit: usize) -> Option<(usize, usize, bool)> {
         // Allow three pressure ticks for a burst to recur. The first tick
         // only records the free lists. A busy pool skips the tick entirely.
         if self.ticks_left == 0 {
@@ -566,22 +669,26 @@ impl Pool {
             self.ticks_left = 3;
         }
         self.ticks_left -= 1;
-        for i in (0..POOL_CLASSES).rev() {
+        // Always age the ordinary lists, even when an early free is possible.
+        // A tick has just one batch. Only spare ticks can do extra work.
+        let cold = self.cold_surplus(adaptive_limit);
+        let idle = (0..POOL_CLASSES).rev().find_map(|i| {
             let available = self.idle[i].min(self.untouched[i]);
-            if available == 0 {
-                continue;
-            }
-            let cap = 1usize << (POOL_MIN_SHIFT as usize + i);
-            let limit = ((16 << 20) / cap).max(1);
-            let count = available.min(retired.len()).min(limit);
-            retired[..count].copy_from_slice(&self.free[i][..count]);
-            self.free[i].drain(..count);
-            self.idle[i] -= count;
-            self.untouched[i] -= count;
-            self.bytes -= count * cap;
-            return Some((count, cap));
+            (available != 0).then_some((i, available))
+        });
+        let (i, available) = idle.or(cold)?;
+        let cap = 1usize << (POOL_MIN_SHIFT as usize + i);
+        let limit = ((16 << 20) / cap).max(1);
+        let count = available.min(retired.len()).min(limit);
+        retired[..count].copy_from_slice(&self.free[i][..count]);
+        self.free[i].drain(..count);
+        self.idle[i] = self.idle[i].saturating_sub(count);
+        self.untouched[i] = self.untouched[i].saturating_sub(count);
+        self.bytes -= count * cap;
+        if let Some(cold) = &mut self.cold {
+            cold[i] = [0; 2];
         }
-        None
+        Some((count, cap, idle.is_none()))
     }
 }
 
@@ -612,13 +719,16 @@ pub(crate) fn read_pool_bytes() -> Option<u64> {
 
 fn trim_read_pool_in(pool: &Mutex<Pool>, mut release: impl FnMut(usize, usize)) {
     let mut retired = [0; 64];
-    let (count, cap) = {
+    let (count, cap, early) = {
         let mut pool = match pool.try_lock() {
             Ok(pool) => pool,
             Err(std::sync::TryLockError::WouldBlock) => return,
             Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
         };
-        let Some(batch) = pool.retire_idle(&mut retired) else {
+        if POOL_ADAPTIVE_RESET.swap(false, Relaxed) {
+            pool.cold = None;
+        }
+        let Some(batch) = pool.retire_idle(&mut retired, POOL_ADAPTIVE_LIMIT.load(Relaxed)) else {
             return;
         };
         batch
@@ -626,12 +736,20 @@ fn trim_read_pool_in(pool: &Mutex<Pool>, mut release: impl FnMut(usize, usize)) 
     for &at in &retired[..count] {
         release(at, cap);
     }
+    if early {
+        POOL_ADAPTIVE_RETIRED_BLOCKS.fetch_add(count as u64, Relaxed);
+        POOL_ADAPTIVE_RETIRED_BYTES.fetch_add((count * cap) as u64, Relaxed);
+    }
 }
 
 /// Buffers given a block from the pool, and given one of their own
 /// (diagnostics).
 static POOL_HITS: AtomicU64 = AtomicU64::new(0);
 static POOL_MISSES: AtomicU64 = AtomicU64::new(0);
+// Cumulative class capacities, including repeated reads. Neither measures
+// individual texture payloads or the pool's current footprint.
+static POOL_HITS_BYTES: AtomicU64 = AtomicU64::new(0);
+static POOL_MISSES_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// Whether read buffers come from the pool ([`Memory`]).
 fn read_pool() -> bool {
@@ -650,10 +768,12 @@ impl Memory {
             let at = match reused {
                 Some(at) => {
                     POOL_HITS.fetch_add(1, Relaxed);
+                    POOL_HITS_BYTES.fetch_add(cap as u64, Relaxed);
                     at as *mut u8
                 }
                 None => {
                     POOL_MISSES.fetch_add(1, Relaxed);
+                    POOL_MISSES_BYTES.fetch_add(cap as u64, Relaxed);
                     let layout = std::alloc::Layout::from_size_align(cap, MEMORY_ALIGN).expect("a class's layout");
                     // SAFETY: a layout of non-zero size.
                     let at = unsafe { std::alloc::alloc_zeroed(layout) };
@@ -5796,6 +5916,55 @@ mod read_pool_tests {
         assert!(pool.give(15, big, 0x20_0000));
         assert!(!pool.give(0, 4096, 0x3000));
         assert_eq!(pool.bytes, POOL_BYTES);
+    }
+
+    #[test]
+    fn adaptive_sweep_skips_a_reused_size_and_keeps_one_cold_spare() {
+        let mut pool = Pool::new();
+        let mut retired = [0; 64];
+        let limit = 64 << 20;
+        for at in 1..=3 {
+            assert!(pool.give(12, 16 << 20, at));
+        }
+        for at in 4..=5 {
+            assert!(pool.give(11, 8 << 20, at));
+        }
+        assert_eq!(pool.retire_idle(&mut retired, limit), None);
+        assert_eq!(pool.take(12, 16 << 20), Some(3));
+        assert!(pool.give(12, 16 << 20, 3));
+        assert_eq!(pool.retire_idle(&mut retired, limit), None);
+        assert_eq!(pool.retire_idle(&mut retired, limit), Some((1, 8 << 20, true)));
+        assert_eq!(retired[0], 4);
+        assert_eq!(pool.bytes, 56 << 20);
+        // The next ordinary sweep still has first choice and its original bound.
+        assert_eq!(pool.retire_idle(&mut retired, limit), Some((1, 16 << 20, false)));
+        assert_eq!(retired[0], 1);
+        assert_eq!(pool.take(11, 8 << 20), Some(5));
+        assert_eq!(pool.take(12, 16 << 20), Some(3));
+        assert_eq!(pool.take(12, 16 << 20), Some(2));
+        assert_eq!(pool.bytes, 0);
+    }
+
+    #[test]
+    fn adaptive_sweep_needs_sustained_occupancy_above_the_threshold() {
+        let mut pool = Pool::new();
+        for at in 1..=8 {
+            assert!(pool.give(11, 8 << 20, at));
+        }
+        let limit = 64 << 20;
+        for reset in [0, 128 << 20] {
+            assert_eq!(pool.cold_surplus(limit), None);
+            assert_eq!(pool.cold_surplus(limit), None);
+            assert_eq!(pool.cold_surplus(reset), None);
+        }
+        assert_eq!(pool.cold_surplus(limit), None);
+        assert_eq!(pool.cold_surplus(limit), None);
+        assert_eq!(pool.cold_surplus(limit), Some((11, 2)));
+        assert_eq!(pool.take(11, 8 << 20), Some(8));
+        assert_eq!(pool.take(11, 8 << 20), Some(7));
+        for _ in 0..3 {
+            assert_eq!(pool.cold_surplus(limit), None);
+        }
     }
 
     #[test]

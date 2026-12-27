@@ -24,6 +24,9 @@ use crate::{
     settings::{self, DEFAULT, SETTINGS, Values},
 };
 
+#[cfg(windows)]
+mod diagnostics;
+
 const VERSION: &str = "0.7.3";
 const PACKAGE: &str = "virage-v0.7.3-win-x64";
 // VIrage's own release. The hash is the one in its SHA256SUMS.
@@ -112,6 +115,20 @@ pub struct Request {
     repeats: u8,
     warmup: bool,
     uncapped: bool,
+    #[serde(default)]
+    small_batch: bool,
+    #[serde(default)]
+    low_memory: bool,
+    #[serde(default)]
+    trace_cpu: bool,
+    #[serde(default)]
+    translators: u8,
+    #[serde(default)]
+    adaptive_steal: bool,
+    #[serde(default)]
+    adaptive_pool: bool,
+    #[serde(default)]
+    storage_reuse: bool,
     variants: Vec<Variant>,
 }
 
@@ -160,8 +177,8 @@ struct HostSnapshot {
 }
 
 /// Coarse system and benchmark-process telemetry, sampled once per second.
-/// Missing GPU counters stay null because DXGI can decline them on some drivers.
-#[derive(Clone, Default, Deserialize, Serialize)]
+/// GPU data comes from the game process, never the launcher's DXGI device.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ResourceSummary {
     samples: usize,
@@ -178,6 +195,32 @@ struct ResourceSummary {
     shared_gpu_budget_bytes: Option<u64>,
     process_read_bytes: Option<u64>,
     process_write_bytes: Option<u64>,
+    runtime_samples: Option<usize>,
+    queue_busy_avg_pct: Option<f64>,
+    small_batch_enabled: Option<bool>,
+    translator_target: Option<u64>,
+    translators_started: Option<u64>,
+    adaptive_steal: Option<bool>,
+    adaptive_claims: Option<u64>,
+    adaptive_pool: Option<bool>,
+    adaptive_samples: Option<u64>,
+    adaptive_retired_bytes: Option<u64>,
+    storage_reuse: Option<bool>,
+    storage_read_bytes: Option<u64>,
+    storage_reused_buffers: Option<u64>,
+    storage_failed: Option<u64>,
+    inflate_ns: Option<u64>,
+    unpack_ns: Option<u64>,
+    page_faults: Option<u64>,
+    pool_hits_bytes: Option<u64>,
+    pool_misses_bytes: Option<u64>,
+    traced_hitches: Option<u64>,
+    critical_limit_mb: Option<u64>,
+    limited_samples: Option<u64>,
+    limit_rejections: Option<u64>,
+    working_set_peak_bytes: Option<u64>,
+    thread_readings: Option<u64>,
+    slow_submissions: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -219,6 +262,36 @@ struct Track {
 struct Outcome {
     status: String,
     reason: Option<String>,
+}
+
+#[cfg(windows)]
+enum RunDisposition {
+    Finished,
+    PartialCounters,
+}
+
+// VIrage stops the game when its own Windows load sampler times out. Only
+// continue the series if it actually recorded a measured pass. Keep these
+// extra fields out of Outcome: preflight errors can have incomplete reports.
+#[cfg(windows)]
+fn partial_counters(dir: &Path, outcome: &Outcome) -> Option<String> {
+    if outcome.status != "failed"
+        || outcome.reason.as_deref()?.trim() != "Windows load counters stopped responding"
+    {
+        return None;
+    }
+    let run = report::<serde_json::Value>(dir)?;
+    let samples = run["summary"]["samples"].as_u64()?;
+    let elapsed = run["capture_end_qpc_ns"]
+        .as_u64()?
+        .checked_sub(run["capture_start_qpc_ns"].as_u64()?)?;
+    if run["failure"]["code"] != "tooling" || samples == 0 || elapsed == 0 {
+        return None;
+    }
+    let seconds = Duration::from_nanos(elapsed).as_secs_f64();
+    Some(format!(
+        "Partial capture saved ({samples} samples in {seconds:.1} s). Excluded from comparisons."
+    ))
 }
 
 #[derive(Deserialize)]
@@ -697,7 +770,8 @@ fn supervise(
     if !cancelled {
         metrics.sample(handle);
     }
-    let report = metrics.finish();
+    let mut report = metrics.finish();
+    diagnostics::collect(dir, &mut report);
     let mut bytes = serde_json::to_vec_pretty(&report)?;
     bytes.push(b'\n');
     settings::atomic_write(&dir.join("resources.json"), &bytes)?;
@@ -713,6 +787,12 @@ struct ResourceReport {
     schema: u8,
     summary: ResourceSummary,
     samples: Vec<ResourceSample>,
+    #[serde(default)]
+    runtime: Vec<diagnostics::RuntimeSample>,
+    #[serde(default)]
+    streaming: Vec<diagnostics::StreamSample>,
+    #[serde(default)]
+    frame_context: Vec<diagnostics::FrameContext>,
 }
 
 #[cfg(windows)]
@@ -721,7 +801,6 @@ struct ResourceSampler {
     previous_sample: Instant,
     previous_system: Option<(u64, u64, u64)>,
     previous_job_cpu: Option<u64>,
-    adapter: Option<windows::Win32::Graphics::Dxgi::IDXGIAdapter3>,
     samples: Vec<ResourceSample>,
 }
 
@@ -733,7 +812,6 @@ impl ResourceSampler {
             previous_sample: Instant::now() - Duration::from_secs(2),
             previous_system: system_times(),
             previous_job_cpu: None,
-            adapter: video_adapter(),
             samples: Vec::new(),
         }
     }
@@ -743,21 +821,15 @@ impl ResourceSampler {
     }
 
     fn sample(&mut self, job: windows::Win32::Foundation::HANDLE) {
-        use windows::Win32::{
-            Graphics::Dxgi::{
-                DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-                DXGI_QUERY_VIDEO_MEMORY_INFO,
+        use windows::Win32::System::{
+            JobObjects::{
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+                JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+                JobObjectBasicAndIoAccountingInformation, JobObjectExtendedLimitInformation,
+                QueryInformationJobObject,
             },
-            System::{
-                JobObjects::{
-                    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-                    JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION,
-                    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
-                    JobObjectBasicAndIoAccountingInformation, JobObjectExtendedLimitInformation,
-                    QueryInformationJobObject,
-                },
-                SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-            },
+            SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
         };
 
         let elapsed = self.started.elapsed();
@@ -834,34 +906,6 @@ impl ResourceSampler {
             )
         });
 
-        let (vram, vram_budget, shared, shared_budget) =
-            self.adapter
-                .as_ref()
-                .map_or((None, None, None, None), |adapter| {
-                    let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-                    let mut non_local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-                    // SAFETY: DXGI fills valid output structures for adapter node zero.
-                    let local_ok = unsafe {
-                        adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local)
-                    }
-                    .is_ok();
-                    // SAFETY: as above, for the non-local segment.
-                    let shared_ok = unsafe {
-                        adapter.QueryVideoMemoryInfo(
-                            0,
-                            DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-                            &mut non_local,
-                        )
-                    }
-                    .is_ok();
-                    (
-                        local_ok.then_some(local.CurrentUsage),
-                        local_ok.then_some(local.Budget),
-                        shared_ok.then_some(non_local.CurrentUsage),
-                        shared_ok.then_some(non_local.Budget),
-                    )
-                });
-
         self.samples.push(ResourceSample {
             elapsed_ms: elapsed.as_millis().min(u64::MAX as u128) as u64,
             qpc_ns: qpc_nanoseconds(),
@@ -870,10 +914,10 @@ impl ResourceSampler {
             system_ram_used_bytes: ram_used,
             system_ram_total_bytes: ram_total,
             process_tree_peak_ram_bytes: process_tree_peak_ram,
-            vram_used_bytes: vram,
-            vram_budget_bytes: vram_budget,
-            shared_gpu_used_bytes: shared,
-            shared_gpu_budget_bytes: shared_budget,
+            vram_used_bytes: None,
+            vram_budget_bytes: None,
+            shared_gpu_used_bytes: None,
+            shared_gpu_budget_bytes: None,
             process_read_bytes,
             process_write_bytes,
         });
@@ -911,17 +955,15 @@ impl ResourceSampler {
                     .iter()
                     .filter_map(|s| s.process_tree_peak_ram_bytes),
             ),
-            vram_peak_bytes: peak(self.samples.iter().filter_map(|s| s.vram_used_bytes)),
-            vram_budget_bytes: self.samples.iter().find_map(|s| s.vram_budget_bytes),
-            shared_gpu_peak_bytes: peak(
-                self.samples.iter().filter_map(|s| s.shared_gpu_used_bytes),
-            ),
-            shared_gpu_budget_bytes: self.samples.iter().find_map(|s| s.shared_gpu_budget_bytes),
             process_read_bytes: peak(self.samples.iter().filter_map(|s| s.process_read_bytes)),
             process_write_bytes: peak(self.samples.iter().filter_map(|s| s.process_write_bytes)),
+            ..ResourceSummary::default()
         };
         ResourceReport {
-            schema: 1,
+            schema: 3,
+            runtime: Vec::new(),
+            streaming: Vec::new(),
+            frame_context: Vec::new(),
             summary,
             samples: self.samples,
         }
@@ -971,49 +1013,26 @@ fn system_cpu_pct(previous: &mut Option<(u64, u64, u64)>) -> Option<f64> {
 }
 
 #[cfg(windows)]
-fn video_adapter() -> Option<windows::Win32::Graphics::Dxgi::IDXGIAdapter3> {
-    use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
-        IDXGIAdapter1, IDXGIAdapter3, IDXGIFactory1, IDXGIFactory6,
-    };
-    use windows::core::Interface;
-    // SAFETY: DXGI factory and adapter interfaces are owned COM references.
-    unsafe {
-        let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
-        let preferred = factory.cast::<IDXGIFactory6>().ok();
-        for index in 0..16 {
-            let adapter = match &preferred {
-                Some(factory) => factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
-                    index,
-                    DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
-                ),
-                None => factory.EnumAdapters1(index),
-            }
-            .ok()?;
-            if adapter.GetDesc1().ok()?.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
-                continue;
-            }
-            if let Ok(adapter) = adapter.cast::<IDXGIAdapter3>() {
-                return Some(adapter);
-            }
-        }
-        None
-    }
-}
-
-#[cfg(windows)]
 fn execute_run(
     runner: Command,
     cancel: &CancellationToken,
     dir: &Path,
     meta: &mut Metadata,
-) -> Result<()> {
+) -> Result<RunDisposition> {
     write_metadata(dir, meta)?;
     let result = supervise(runner, cancel, dir);
-    meta.resources =
-        read_json::<ResourceReport>(&dir.join("resources.json")).map(|report| report.summary);
+    let mut frame_context = Vec::new();
+    meta.resources = read_json::<ResourceReport>(&dir.join("resources.json")).map(|report| {
+        frame_context = report.frame_context;
+        report.summary
+    });
     // Preflight failures can have a reason without complete track or pass data.
     let saved = report::<Outcome>(dir);
+    // supervise writes the resource report only after the runner has exited.
+    // Do not continue after a launch, supervision, or telemetry write failure.
+    let partial = saved
+        .as_ref()
+        .and_then(|outcome| partial_counters(dir, outcome));
     meta.duration = Some(now().saturating_sub(meta.started));
     if cancel.is_cancelled() {
         meta.status = "cancelled".into();
@@ -1048,14 +1067,25 @@ fn execute_run(
     if meta.status == "contaminated" && meta.message.is_none() {
         meta.message = Some(DISTURBED.into());
     }
+    if meta.status == "failed"
+        && let Some(note) = &partial
+        && let Some(message) = &mut meta.message
+    {
+        message.push(' ');
+        message.push_str(note);
+    }
     write_metadata(dir, meta)?;
+    diagnostics::write_report(dir, meta, &frame_context);
     if meta.status == "cancelled" {
-        return Ok(());
+        return Ok(RunDisposition::Finished);
+    }
+    if meta.status == "failed" && partial.is_some() && !meta.warmup && meta.resources.is_some() {
+        return Ok(RunDisposition::PartialCounters);
     }
     if result.is_err() || meta.status == "failed" {
         anyhow::bail!("{}", meta.message.as_deref().unwrap_or("VIrage run failed"));
     }
-    Ok(())
+    Ok(RunDisposition::Finished)
 }
 
 #[cfg(windows)]
@@ -1070,7 +1100,9 @@ pub fn run(
         "Unknown VIrage track"
     );
     ensure!(
-        matches!(request.repeats, 1 | 3 | 5) && request.variants.len() <= 3,
+        matches!(request.repeats, 1 | 3 | 5)
+            && request.variants.len() <= 3
+            && matches!(request.translators, 0 | 4 | 5 | 6),
         "Invalid benchmark series"
     );
     config.validate()?;
@@ -1119,6 +1151,7 @@ pub fn run(
         .context("Invalid benchmark series directory")?
         .to_string_lossy()
         .into_owned();
+    let mut partial_runs = 0;
     for (variant, (config, overrides)) in variants.into_iter().enumerate() {
         if cancel.is_cancelled() {
             break;
@@ -1145,7 +1178,8 @@ pub fn run(
                 .tempdir_in(&history)?
                 .keep();
             let mut runner = Command::new(package.join("virage.exe"));
-            let snapshot = settings_for_run(&mut runner, &play, &config, &values, &overrides);
+            let mut snapshot = settings_for_run(&mut runner, &play, &config, &values, &overrides);
+            diagnostics::configure(&mut runner, request, &mut snapshot);
             isolate_mods(&mut runner, &mods);
             runner
                 .current_dir(&package)
@@ -1188,12 +1222,18 @@ pub fn run(
                 host: Some(host.clone()),
                 resources: None,
             };
-            execute_run(runner, cancel, &dir, &mut meta)?;
+            if let RunDisposition::PartialCounters = execute_run(runner, cancel, &dir, &mut meta)? {
+                partial_runs += 1;
+            }
             if meta.warmup {
                 warmed = meta.status == "complete";
             }
         }
     }
+    ensure!(
+        partial_runs == 0 || cancel.is_cancelled(),
+        "Windows load counters stopped responding. Partial runs saved and excluded from comparisons: {partial_runs}. Open History for details."
+    );
     Ok(())
 }
 
@@ -1273,7 +1313,8 @@ mod tests {
         let control = Control::default();
         let mut command = Command::new("cmd.exe");
         command.args(["/C", "exit", "1"]);
-        let error = supervise(command, &control.reset())
+        let dir = tempfile::tempdir().unwrap();
+        let error = supervise(command, &control.reset(), dir.path())
             .unwrap_err()
             .to_string();
         assert!(error.contains("1"), "{error}");

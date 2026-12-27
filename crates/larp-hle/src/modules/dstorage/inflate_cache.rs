@@ -84,11 +84,63 @@ impl Shard {
 const SPARE_BYTES: usize = MIB;
 const SPARE_COUNT: usize = 64;
 
+// By default the pool keeps just the vector. In reuse mode keep its Arc
+// allocation as well, but only if there are no readers, writers or Weak
+// observers. Never clone a block's contents to obtain a writable vector.
+#[derive(Debug, PartialEq, Eq)]
+enum Spare {
+    Owned(Vec<u8>),
+    Unique(Arc<Vec<u8>>),
+}
+
+impl From<Vec<u8>> for Spare {
+    fn from(data: Vec<u8>) -> Self {
+        Self::Owned(data)
+    }
+}
+
+impl std::ops::Deref for Spare {
+    type Target = Vec<u8>;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Unique(bytes) => bytes,
+        }
+    }
+}
+
+impl Spare {
+    fn retired(mut bytes: Arc<Vec<u8>>, reuse: bool) -> Option<Self> {
+        if reuse {
+            Arc::get_mut(&mut bytes)?.clear();
+            Some(Self::Unique(bytes))
+        } else {
+            Arc::into_inner(bytes).map(Self::Owned)
+        }
+    }
+
+    fn writable(&mut self) -> &mut Vec<u8> {
+        match self {
+            Self::Owned(bytes) => bytes,
+            // No Arc or Weak escapes the pool between retirement and publish.
+            Self::Unique(bytes) => Arc::get_mut(bytes).expect("private zlib output"),
+        }
+    }
+
+    fn publish(self) -> Arc<Vec<u8>> {
+        match self {
+            Self::Owned(bytes) => Arc::new(bytes),
+            Self::Unique(bytes) => bytes,
+        }
+    }
+}
+
 /// Buffers the cache evicted, for this worker's next outputs. A full cache
 /// evicts about what it takes in, so the outputs then come from memory that is
 /// already resident instead of faulting in a fresh allocation page by page.
 struct Spares {
-    idle: Vec<Vec<u8>>,
+    idle: Vec<Spare>,
     bytes: usize,
 }
 
@@ -120,10 +172,33 @@ impl Spares {
     /// The smallest buffer that holds `size`, if it wastes no more than an
     /// eighth of it: the cache is charged for whole buffers. Empty, and its
     /// old bytes are never exposed.
-    fn take(&mut self, size: usize) -> Option<Vec<u8>> {
-        let (i, _) = self.idle.iter().enumerate()
-            .filter(|(_, data)| (size..=size + size / 8).contains(&data.capacity()))
-            .min_by_key(|(_, data)| data.capacity())?;
+    fn take(&mut self, size: usize) -> Option<Spare> {
+        self.take_with(size, super::scheduling().dstorage_reuse)
+    }
+
+    fn take_with(&mut self, size: usize, reuse: bool) -> Option<Spare> {
+        // An exact fit cannot be beaten. Stop at the first one, preserving
+        // the same oldest-first tie break for the common 64 KiB case.
+        let i = if reuse {
+            let mut best = None;
+            let mut max = size + size / 8;
+            for (i, data) in self.idle.iter().enumerate() {
+                let capacity = data.capacity();
+                if capacity == size {
+                    best = Some(i);
+                    break;
+                }
+                if capacity > size && capacity <= max {
+                    best = Some(i);
+                    max = capacity - 1;
+                }
+            }
+            best?
+        } else {
+            self.idle.iter().enumerate()
+                .filter(|(_, data)| (size..=size + size / 8).contains(&data.capacity()))
+                .min_by_key(|(_, data)| data.capacity())?.0
+        };
         let data = self.idle.remove(i);
         self.bytes -= data.capacity();
         Some(data)
@@ -131,7 +206,8 @@ impl Spares {
 
     /// Keeps `data`, unless it is too large, in place of the oldest ones:
     /// sizes no longer asked for must not hold the room.
-    fn put(&mut self, mut data: Vec<u8>) {
+    fn put(&mut self, data: impl Into<Spare>) {
+        let mut data = data.into();
         let capacity = data.capacity();
         if !(1..=SPARE_BYTES).contains(&capacity) {
             return;
@@ -139,7 +215,9 @@ impl Spares {
         while self.bytes + capacity > SPARE_BYTES || self.idle.len() == SPARE_COUNT {
             self.bytes -= self.idle.remove(0).capacity();
         }
-        data.clear();
+        if !data.is_empty() {
+            data.writable().clear();
+        }
         self.bytes += capacity;
         self.idle.push(data);
     }
@@ -160,16 +238,18 @@ fn lock_spares(spares: &Mutex<Spares>) -> MutexGuard<'_, Spares> {
     spares.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn take_spare(size: usize, limit: usize) -> Option<Vec<u8>> {
-    let data = SPARES.with(|spares| lock_spares(spares).take(size))?;
+fn take_spare(size: usize, limit: usize) -> Option<Spare> {
+    let data = SPARES.with(|spares| lock_spares(spares).take(size));
     // Never spend an output the cache would refuse for its slack.
-    (data.capacity() <= limit).then_some(data)
+    let data = data.filter(|d| d.capacity() <= limit);
+    super::benchmark::spare_requested(data.as_ref().is_some_and(|d| d.capacity() == size));
+    data
 }
 
 /// Keeps `buffers` for this worker, unless memory was given back since
 /// `releases` was read. The count is raised before any worker's buffers are
 /// cleared, so these are either seen here to be late or cleared after.
-fn keep_spares(releases: u64, buffers: impl Iterator<Item = Vec<u8>>) {
+fn keep_spares<T: Into<Spare>>(releases: u64, buffers: impl Iterator<Item = T>) {
     SPARES.with(|spares| {
         let mut spares = lock_spares(spares);
         if RELEASES.load(Relaxed) == releases && !under_pressure() {
@@ -214,7 +294,7 @@ fn allocate_output(
 
 fn inflate_uninit(source: &[u8], data: &mut Vec<u8>, size: usize) -> Result<(), HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: inflate");
-    super::stats::timed(super::Phase::Inflate, || {
+    super::benchmark::timed(super::Phase::Inflate, || {
         debug_assert!(data.is_empty());
         if super::use_libdeflate()
             && let Some(result) = super::DECOMP.with_borrow_mut(|slot| {
@@ -401,7 +481,10 @@ fn lookup_with_limit(request: &Request, limit: usize) -> Lookup {
     let hit = bucket.lock().unwrap_or_else(|e| e.into_inner()).get(&key);
     count(hit.is_some(), size as usize, memory);
     match hit {
-        Some(data) => Lookup::Hit(data),
+        Some(data) => {
+            super::benchmark::cache_hit();
+            Lookup::Hit(data)
+        }
         None => Lookup::Miss(Miss(Some((key, limit)))),
     }
 }
@@ -415,11 +498,12 @@ impl Miss {
         if bytes.len() > size || under_pressure() {
             return;
         }
-        let mut data = take_spare(size, limit).unwrap_or_default();
-        if data.try_reserve_exact(size).is_err() {
+        let mut data = take_spare(size, limit).unwrap_or_else(|| Spare::Owned(Vec::new()));
+        let bytes_out = data.writable();
+        if bytes_out.try_reserve_exact(size).is_err() {
             return;
         }
-        data.extend_from_slice(bytes);
+        bytes_out.extend_from_slice(bytes);
         Self::remember(key, limit, data);
     }
 
@@ -442,12 +526,12 @@ impl Miss {
         let releases = RELEASES.load(Relaxed);
         let mut data = match take_spare(size, limit) {
             Some(data) => data,
-            None => allocate_output(request, Vec::try_reserve_exact, release_decoded)?,
+            None => Spare::Owned(allocate_output(request, Vec::try_reserve_exact, release_decoded)?),
         };
         // #820/#827: a decoder may have written part of a block when it
         // fails, with no reliable byte count. Keep the same source alive
         // through recovery and any final replay inside into_destination.
-        if inflate_uninit(&compressed, &mut data, size).is_err() {
+        if inflate_uninit(&compressed, data.writable(), size).is_err() {
             keep_spares(releases, std::iter::once(data));
             return Ok(Entry::Replay(compressed));
         }
@@ -455,15 +539,21 @@ impl Miss {
         Ok(Entry::Decoded(Self::remember(key, limit, data)))
     }
 
-    fn remember(key: Key, limit: usize, data: Vec<u8>) -> Arc<Vec<u8>> {
-        let decoded = Arc::new(data);
+    fn remember(key: Key, limit: usize, data: impl Into<Spare>) -> Arc<Vec<u8>> {
+        let data = data.into();
+        if matches!(&data, Spare::Unique(_)) {
+            super::benchmark::reused(data.len());
+        }
+        let decoded = data.publish();
         RETIRED.with_borrow_mut(|retired| {
             let releases = RELEASES.load(Relaxed);
             insert_and_collect(shard(&key), key, &decoded, limit, retired);
             // A buffer still being copied or written to disk is freed by its
             // last owner instead.
-            keep_spares(releases, retired.drain(..).filter_map(Arc::into_inner));
-            retired.clear();
+            if !retired.is_empty() {
+                let reuse = super::scheduling().dstorage_reuse;
+                keep_spares(releases, retired.drain(..).filter_map(|old| Spare::retired(old, reuse)));
+            }
         });
         decoded
     }
@@ -984,11 +1074,63 @@ pub(super) mod tests {
     fn spare_bytes() -> (usize, usize) {
         SPARES.with(|spares| {
             let spares = lock_spares(spares);
-            assert_eq!(spares.bytes, spares.idle.iter().map(Vec::capacity).sum::<usize>());
+            assert_eq!(spares.bytes, spares.idle.iter().map(|d| d.capacity()).sum::<usize>());
             assert!(spares.bytes <= SPARE_BYTES && spares.idle.len() <= SPARE_COUNT);
-            assert!(spares.idle.iter().all(Vec::is_empty));
+            assert!(spares.idle.iter().all(|d| d.is_empty()));
             (spares.idle.len(), spares.bytes)
         })
+    }
+
+    #[test]
+    fn reuse_requires_explicit_opt_in_and_exclusive_ownership() {
+        for value in [None, Some("0"), Some("off"), Some("invalid"), Some("1")] {
+            let policy = super::super::Scheduling::from_env(|name| {
+                value.filter(|_| name == "LARP_DSTORAGE_REUSE").map(str::to_owned)
+            });
+            assert_eq!(policy.dstorage_reuse, value == Some("1"));
+        }
+        let active = Arc::new(vec![0x42; 4096]);
+        assert!(Spare::retired(active.clone(), true).is_none());
+        assert_eq!(active.as_slice(), &[0x42; 4096]);
+        let observer = Arc::downgrade(&active);
+        assert!(Spare::retired(active, true).is_none());
+        assert!(observer.upgrade().is_none());
+        assert!(matches!(Spare::retired(Arc::new(vec![0; 4096]), false), Some(Spare::Owned(_))));
+    }
+
+    #[test]
+    fn reused_arc_keeps_only_the_verified_prefix_and_the_same_allocation() {
+        let mut spares = Spares::new();
+        let output = Arc::new(vec![0x77; 65536]);
+        let allocation = Arc::as_ptr(&output);
+        let bytes = output.as_ptr();
+        spares.put(Spare::retired(output, true).unwrap());
+        let mut output = spares.take_with(65536, true).unwrap();
+        assert!(output.is_empty());
+        inflate_uninit(&compressed(173), output.writable(), 65536).unwrap();
+        let decoded = output.publish();
+        assert_eq!(Arc::as_ptr(&decoded), allocation);
+        assert_eq!(decoded.as_ptr(), bytes);
+        assert_eq!(decoded.as_slice(), &[0x33; 173]);
+        assert_eq!(spares.bytes, 0);
+    }
+
+    #[test]
+    fn fast_selection_keeps_oldest_best_fit_and_identical_bounds() {
+        for reuse in [false, true] {
+            let mut spares = Spares::new();
+            let buffers = [73729, 73728, 65536, 65536, 65535, 68000, 68000].map(|size| {
+                let bytes = vec![0; size];
+                let ptr = bytes.as_ptr();
+                spares.put(bytes);
+                ptr
+            });
+            for i in [2, 3, 5, 6, 1] {
+                assert_eq!(spares.take_with(65536, reuse).unwrap().as_ptr(), buffers[i]);
+            }
+            assert!(spares.take_with(65536, reuse).is_none());
+            assert_eq!(spares.bytes, 73729 + 65535);
+        }
     }
 
     #[test]

@@ -31,7 +31,7 @@ function fixture(overrides = {}) {
     benchmarkHistory: async () => idle, updateChrome() {}, definitions: new Map(),
     flushPendingWrites: async () => calls.push('flush'), startBenchmark: async () => calls.push('start'),
     ...overrides,
-  }, '({ page, renderBenchmark, renderDetail, manageRun, refresh, start })')
+  }, '({ page, renderBenchmark, renderDetail, manageRun, refresh, start, onChange, comparable })')
   api.page.history = { ...idle }
   return { ...api, calls }
 }
@@ -79,6 +79,45 @@ test('A populated cache unlocks a restarted launcher and profile changes only ad
   const fresh = fixture()
   fresh.page.variants.push(variant)
   assert.doesNotMatch(fresh.renderBenchmark(), /different console profile/)
+})
+
+test('CPU, memory and streaming options are independent and scoring checks actual workers', async () => {
+  let request
+  const { renderBenchmark, onChange, start, comparable } = fixture({
+    startBenchmark: async (_config, options) => { request = options },
+  })
+  const html = renderBenchmark()
+  assert.match(html, /data-bench-translators[^>]*>\s*<option value="0" selected>/)
+  for (const key of ['adaptiveSteal', 'adaptivePool', 'storageReuse']) {
+    assert.match(html, new RegExp(`data-bench-switch="${key}"`))
+    assert.doesNotMatch(html, new RegExp(`data-bench-switch="${key}"[^>]* checked`))
+  }
+  onChange({ target: { dataset: { benchTranslators: '' }, value: '5' }, stopPropagation() {} })
+  onChange({ target: { dataset: { benchSwitch: 'adaptiveSteal' }, checked: true }, stopPropagation() {} })
+  await start()
+  assert.equal(request.translators, 5)
+  assert.equal(request.adaptiveSteal, true)
+  assert.equal(request.adaptivePool, false)
+  assert.equal(request.storageReuse, false)
+  const run = {
+    status: 'complete', trackHash: 'atlantic', warmup: false, summary: {},
+    settings: { translators: '5', thin_small_batch: '0', critical_pool_mb: '128', adaptive_steal: '1',
+      adaptive_pool: '0', storage_reuse: '0', trace_cpu: '0' },
+    resources: { translatorTarget: 5, translatorsStarted: 5, smallBatchEnabled: false, criticalLimitMb: 128,
+      adaptiveSteal: true, adaptivePool: false, storageReuse: false },
+  }
+  assert.equal(comparable(run), true)
+  run.resources.translatorsStarted = 4
+  assert.equal(comparable(run), false)
+  run.resources.translatorTarget = 4
+  assert.equal(comparable(run), false)
+  run.settings.translators = '0'
+  assert.equal(comparable(run), true)
+  run.resources.storageReuse = true
+  assert.equal(comparable(run), false)
+  run.resources.storageReuse = false
+  run.settings.trace_cpu = '1'
+  assert.equal(comparable(run), false)
 })
 
 test('Start waits for pending settings and aborts on write failure or Stop', async () => {

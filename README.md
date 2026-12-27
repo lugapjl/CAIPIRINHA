@@ -38,6 +38,27 @@ These are the user's VIdra 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at
 
 Ultra Performance was about 3.5% faster in these runs. That small change suggests that reducing pixel workload alone did not remove the limit, but the captures did not include GPU utilization, so they cannot establish whether the GPU is a bottleneck. The process tree averaged about 1,040–1,055% CPU (roughly 10.4–10.6 logical CPUs at 100% each), while whole-system CPU averaged about 94–95%. System physical RAM peaked around 16.5–16.7 GB of 17.1 GB; the game's working set peaked around 9.5–10 GiB. Runtime-observed VRAM peaked around 4.7–4.9 GB, with no reported memory pressure. The benchmark's `resources.json` VRAM field was zero and is invalid for this capture; it is excluded here. These aggregate counters show host pressure, but do not identify a hot thread or allocation. See [CPU diagnosis](docs/development/performance.md#diagnose-cpu-use-by-thread) before attributing the result to a specific code path.
 
+### Comparing CPU, RAM and streaming settings
+
+[Roteiro de comparação em português](docs/roteiro-benchmark.md)
+
+In **System → Benchmark**, choose **Automatic** and leave all experiment switches and CPU tracing off for the control. Keep the same graphics settings, track and warm-up for every comparison. Change one setting per series. The switches override inherited values for benchmarks only. Normal play keeps the existing scheduler, 128 MiB read cache and streaming policy by default.
+
+| Experiment | What changes | What to check in `resources.json` → `summary` |
+| --- | --- | --- |
+| Command translation threads | Automatic, 4, 5 or 6 workers | `translatorsStarted` and `translatorTarget` |
+| CPU · translate short tasks while workers wake up | The submitting thread may take one short surplus task from its own batch | `adaptiveClaims` |
+| RAM · release idle buffers under critical pressure | Release cold surplus blocks early after sustained occupancy above 75% of the current limit | `adaptiveSamples` and `adaptiveRetiredBytes` |
+| Streaming · reuse decompression buffers | Preserve the allocation of exclusively owned zlib blocks and look for exact sizes first | `storageReusedBuffers`, `storageFailed` and `inflateNs` |
+
+The small command batch and 64 MiB cache switches remain independent. A confirmed switch with zero actions means the measured interval did not exercise that path. The new settings leave the shader cache keys unchanged. For a separate play session, the corresponding process environment variables are `LARP_THIN_THREADS` (0 for automatic), `LARP_THIN_ADAPTIVE_STEAL`, `LARP_MIPS_ADAPTIVE_POOL` and `LARP_DSTORAGE_REUSE` (1 to enable). Start the launcher from that shell after closing the previous instance.
+
+For timing, use Atlantic with one warm-up and three repeats. The launcher excludes partial captures, CPU traces and unconfirmed experiments from new comparisons. A 64 MiB run needs at least one sample with the reduced limit during capture. If VIrage loses Windows counters during a measured run, it can terminate that pass. The launcher keeps the partial data and can continue the remaining repeats.
+
+For a separate diagnostic pass, enable **Trace CPU threads and slow submissions**. F9 can stay closed. Open **History → Details → Open folder** for `VIdra.md`, `resources.json` and the VIrage subfolder containing `victory.log`. Schema 3 matches `runtime` and `streaming` on `qpc_ns` during the capture. Totals use the differences between the first and last in-flight readings. Queue activity estimates how often the runtime had work queued. VRAM comes from the game process.
+
+With tracing on, `frame_context` records up to four intervals before a long frame and two after it. Overlapping windows share records. The default trigger is 65 ms. Submission gaps can span presents and worker times can overlap. The frame's read counter covers process I/O, while streaming reads cover source files. Both can be served from cache. Page faults include soft faults, so a spike alone cannot prove disk paging. Inspect image quality and texture loading in a separate play session before promoting any setting.
+
 ## What is different from the original
 
 Each line says where the change comes from. **This fork** marks our own work. A number names the pull request for the original VODKA, followed by its author. The original's pages are gone, so those links no longer open. "Adapted" means that we took only a part of it or changed it to fit.

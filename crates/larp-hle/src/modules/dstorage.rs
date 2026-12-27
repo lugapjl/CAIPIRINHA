@@ -36,6 +36,7 @@ use windows_sys::Win32::System::Threading::{
     THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
 };
 
+mod benchmark;
 mod inflate_cache;
 mod notice;
 mod scratch;
@@ -605,6 +606,7 @@ struct Scheduling {
     land_protect: bool,
     topology_v2: bool,
     zlib_reclaim: bool,
+    dstorage_reuse: bool,
 }
 
 impl Scheduling {
@@ -626,6 +628,7 @@ impl Scheduling {
             land_protect: !larp_core::switch::is_off(get("LARP_DSTORAGE_LAND_PROTECT").as_deref()),
             topology_v2: larp_core::switch::is_on(get("LARP_DSTORAGE_TOPOLOGY_V2").as_deref()),
             zlib_reclaim: larp_core::switch::is_on(get("LARP_DSTORAGE_ZLIB_RECLAIM").as_deref()),
+            dstorage_reuse: larp_core::switch::is_on(get("LARP_DSTORAGE_REUSE").as_deref()),
         }
     }
 }
@@ -896,8 +899,10 @@ fn scheduler() -> Option<&'static Scheduler> {
             barrier_prio = policy.barrier_prio,
             land_protect = policy.land_protect,
             shield = policy.shield,
+            dstorage_reuse = policy.dstorage_reuse,
             "dstorage: workers"
         );
+        benchmark::install();
         #[cfg(feature = "diagnostics")]
         larp_gpu::on_report(stats::report);
         larp_gpu::pager::install_reclaim_probe(|at, len| {
@@ -1173,7 +1178,9 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         if let Some((read, decoded)) = timing {
             score::landed(read, job.class, decoded, &mut protection);
         }
-        stats::finished(&job.request, *result.as_ref().unwrap_or(&Served::Failed));
+        let served = *result.as_ref().unwrap_or(&Served::Failed);
+        stats::finished(&job.request, served);
+        benchmark::finished(served);
         // Release the file handle before taking the scheduler lock and before
         // `Lanes::finish_at` publishes status completion (larp #5461).
         job.request.release_file();
@@ -2259,7 +2266,7 @@ fn unpacked_source(request: &Request, bc: u8) -> Result<SourceBytes<'_>, HRESULT
 /// `tables`, else zlib. Returns the bytes it produced.
 fn unpack(request: &Request, bc: u8, tables: Option<&Tables>, source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     match tables {
-        Some(tables) => stats::timed(Phase::Unpack, || bcpack::decode(bc, source, out, tables))
+        Some(tables) => benchmark::timed(Phase::Unpack, || bcpack::decode(bc, source, out, tables))
             .map(|()| out.len())
             .map_err(|e| fail(request, INVALID_DATA, &e.to_string())),
         None => inflate(source, out).or_else(|hr| {
@@ -2275,7 +2282,7 @@ fn unpack(request: &Request, bc: u8, tables: Option<&Tables>, source: &[u8], out
 /// nothing says that is required.
 fn inflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: inflate");
-    stats::timed(Phase::Inflate, || inflate_into(source, out))
+    benchmark::timed(Phase::Inflate, || inflate_into(source, out))
 }
 
 /// Whether `libdeflate` is used for whole-buffer zlib decompression (default ON;
@@ -2463,8 +2470,10 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     // SAFETY: a file object we created; the title keeps it open.
     let entry = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
     let result = read_exact_at(entry.reader(), out, request.offset);
+    let bytes = result.as_ref().map_or_else(|&(done, _)| done, |()| out.len());
+    benchmark::read(bytes);
     if score::enabled() {
-        score::read(result.as_ref().map_or_else(|&(done, _)| done, |()| out.len()));
+        score::read(bytes);
     }
     result.map_err(|(done, hr)| fail_with_read(request, hr, "reading the source", Some(done)))
 }

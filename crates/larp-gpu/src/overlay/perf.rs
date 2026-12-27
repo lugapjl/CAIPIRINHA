@@ -111,6 +111,22 @@ static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
 /// The frame line's figures of the second just counted (`host`'s meter).
 /// Starts the advisor's worker the first time.
 pub(crate) fn second(busy_percent: f64, copied_mb: f64) {
+    #[cfg(windows)]
+    {
+        // A diagnostic run can sample threads with F9 hidden. Share the
+        // rate-limited sampler with F9 and keep system queries off Present.
+        static START: std::sync::Once = std::sync::Once::new();
+        START.call_once(|| {
+            if larp_core::switch::on("LARP_LOG_BENCHMARK") && larp_core::switch::on("LARP_LOG_THREAD_CPU")
+                && let Err(error) = std::thread::Builder::new().name("benchmark-cpu".into()).spawn(|| loop {
+                    let _ = cpu_percent(toggles());
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                })
+            {
+                tracing::warn!(%error, "benchmark: CPU sampling unavailable");
+            }
+        });
+    }
     BUSY.store((busy_percent as f32).to_bits(), Ordering::Relaxed);
     COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
     super::advisor::start();

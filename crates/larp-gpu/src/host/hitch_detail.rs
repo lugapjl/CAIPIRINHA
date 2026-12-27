@@ -100,6 +100,13 @@ pub(super) fn mips_ahead<T>(
 
 #[derive(Default)]
 pub(super) struct Totals {
+    epoch: OnceLock<Instant>,
+    last_admission: AtomicU64,
+    max_gap_us: AtomicU64,
+    admissions: AtomicU64,
+    inline_us: AtomicU64,
+    sleep_us: AtomicU64,
+    claims: AtomicU64,
     phases: [AtomicU64; 5],
     send_parts: [AtomicU64; SEND_PARTS],
     synchronous_us: AtomicU64,
@@ -107,6 +114,12 @@ pub(super) struct Totals {
 }
 
 pub(super) struct Sample {
+    pub admissions: u64,
+    pub max_gap_us: u64,
+    pub last_age_us: Option<u64>,
+    pub inline_us: u64,
+    pub sleep_us: u64,
+    pub claims: u64,
     pub phases: [f64; 5],
     /// By [`SendPart`].
     pub send_parts: [f64; SEND_PARTS],
@@ -130,6 +143,24 @@ pub(super) fn enabled() -> Option<&'static Totals> {
 }
 
 impl Totals {
+    // The submission guard serializes admissions. A gap ends at the second
+    // admission and may have begun before the preceding present.
+    pub(super) fn admitted(&self, at: Instant) {
+        let epoch = self.epoch.get_or_init(|| at);
+        let us = (at - *epoch).as_micros() as u64 + 1;
+        let prev = self.last_admission.swap(us, Ordering::Relaxed);
+        if prev > 0 {
+            self.max_gap_us.fetch_max(us.saturating_sub(prev), Ordering::Relaxed);
+        }
+        self.admissions.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn translation(&self, inline_us: u64, sleep_us: u64, claims: u64) {
+        self.inline_us.fetch_add(inline_us, Ordering::Relaxed);
+        self.sleep_us.fetch_add(sleep_us, Ordering::Relaxed);
+        self.claims.fetch_add(claims, Ordering::Relaxed);
+    }
+
     pub(super) fn locked(&self, elapsed: Duration) {
         self.add(0, elapsed);
     }
@@ -179,7 +210,14 @@ impl Totals {
         let waits = self.relay_us.each_ref().map(|v| v.swap(0, Ordering::Relaxed));
         let (why, &largest) = waits.iter().enumerate().max_by_key(|(_, us)| **us).unwrap();
         let reason = if largest == 0 { "none" } else { super::relay_reason(why) };
+        let last = self.last_admission.load(Ordering::Relaxed).checked_sub(1);
         Sample {
+            admissions: self.admissions.swap(0, Ordering::Relaxed),
+            max_gap_us: self.max_gap_us.swap(0, Ordering::Relaxed),
+            last_age_us: last.zip(self.epoch.get()).map(|(at, epoch)| (epoch.elapsed().as_micros() as u64).saturating_sub(at)),
+            inline_us: self.inline_us.swap(0, Ordering::Relaxed),
+            sleep_us: self.sleep_us.swap(0, Ordering::Relaxed),
+            claims: self.claims.swap(0, Ordering::Relaxed),
             phases: self.phases.each_ref().map(|v| v.swap(0, Ordering::Relaxed) as f64 / 1e6),
             send_parts: self.send_parts.each_ref().map(|v| v.swap(0, Ordering::Relaxed) as f64 / 1e6),
             synchronous_ms: self.synchronous_us.swap(0, Ordering::Relaxed) as f64 / 1e3,

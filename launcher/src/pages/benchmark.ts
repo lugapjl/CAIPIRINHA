@@ -65,6 +65,13 @@ const page = {
   repeats: 1,
   warmup: true,
   uncapped: true,
+  translators: 0,
+  adaptiveSteal: false,
+  adaptivePool: false,
+  storageReuse: false,
+  smallBatch: false,
+  lowMemory: false,
+  traceCpu: false,
   variants: [] as BenchmarkVariant[],
   open: undefined as number | undefined, // -1 is the current settings
   historyCacheDir: '',
@@ -180,8 +187,43 @@ function variantName(index: number): string {
   return index === 0 ? t('Current settings') : t('Variant {0}', index)
 }
 
+function experiment(run: BenchmarkRun): string {
+  if (run.settings.thin_small_batch == null) return ''
+  const s = run.settings
+  const tags: string[] = []
+  if (s.translators != null) {
+    const count = run.resources?.translatorsStarted
+    tags.push(s.translators === '0' ? t('Auto') + (count ? ` (${count})` : '') : `${s.translators}T`)
+  }
+  if (s.thin_small_batch === '1') tags.push(t('Small command batches'))
+  if (s.adaptive_steal === '1') tags.push(t('Adaptive CPU'))
+  if (s.critical_pool_mb === '64') tags.push('64 MiB')
+  if (s.adaptive_pool === '1') tags.push(t('Adaptive RAM'))
+  if (s.storage_reuse === '1') tags.push(t('Streaming reuse'))
+  if (s.trace_cpu === '1') tags.push(t('Diagnostics'))
+  if (!tags.length || (tags.length === 1 && s.translators === '0')) tags.push(t('Control run'))
+  return ' · ' + tags.join(' · ')
+}
+
+function exclusion(run: BenchmarkRun): string | undefined {
+  if (run.settings.trace_cpu === '1') return 'CPU tracing is for diagnosis only.'
+  if (run.settings.thin_small_batch == null) return // Legacy run
+  const r = run.resources
+  if (r?.smallBatchEnabled !== (run.settings.thin_small_batch === '1') ||
+      r.criticalLimitMb !== Number(run.settings.critical_pool_mb)) return 'Runtime settings could not be confirmed.'
+  const s = run.settings
+  if (s.translators != null && (
+    !r.translatorsStarted || r.translatorsStarted !== r.translatorTarget ||
+    (s.translators !== '0' && r.translatorsStarted !== Number(s.translators)) ||
+    r.adaptiveSteal !== (s.adaptive_steal === '1') ||
+    r.adaptivePool !== (s.adaptive_pool === '1') ||
+    r.storageReuse !== (s.storage_reuse === '1')
+  )) return 'Runtime settings could not be confirmed.'
+  if (r.criticalLimitMb === 64 && !r.limitedSamples) return 'The 64 MiB limit was not observed under critical pressure.'
+}
+
 function comparable(run: BenchmarkRun): run is Measured {
-  return run.status === 'complete' && !run.warmup && !!run.trackHash && run.summary !== null
+  return run.status === 'complete' && !run.warmup && !!run.trackHash && run.summary !== null && !exclusion(run)
 }
 
 function selectedRuns(): BenchmarkRun[] {
@@ -195,6 +237,7 @@ function selectable(run: BenchmarkRun): boolean {
 }
 
 function unavailableReason(run: BenchmarkRun): string {
+  if (run.status === 'complete' && !run.warmup && exclusion(run)) return t(exclusion(run)!)
   if (!comparable(run)) return t('Only finished runs can be compared.')
   if (page.selected.length >= MAX_SELECTION) return t('Select at most 3 runs.')
   return t('This run used another track.')
@@ -267,8 +310,24 @@ function renderOptions(disabled: boolean): string {
       </div>
       ${switchRow('warmup', 'Warm-up run', page.warmup, disabled)}
       ${switchRow('uncapped', 'Uncapped frame rate', page.uncapped, disabled)}
+      <div class="setting-row">
+        <label class="setting-label" for="bench-translators">${tx('Command translation threads')}</label>
+        <div class="select-wrap">
+          <select id="bench-translators" class="select-native" data-bench-translators${disabled ? ' disabled' : ''}>
+            ${[0, 4, 5, 6].map(n => `<option value="${n}"${page.translators === n ? ' selected' : ''}>${n || tx('Automatic')}</option>`).join('')}
+          </select>
+          <span class="select-chevron">${icons.chevron}</span>
+        </div>
+      </div>
+      ${switchRow('adaptiveSteal', 'CPU · translate short tasks while workers wake up', page.adaptiveSteal, disabled)}
+      ${switchRow('smallBatch', 'CPU experiment · small command batches', page.smallBatch, disabled)}
+      ${switchRow('adaptivePool', 'RAM · release idle buffers under critical pressure', page.adaptivePool, disabled)}
+      ${switchRow('lowMemory', 'RAM experiment · 64 MiB cache under critical pressure', page.lowMemory, disabled)}
+      ${switchRow('storageReuse', 'Streaming · reuse decompression buffers', page.storageReuse, disabled)}
+      ${switchRow('traceCpu', 'Trace CPU threads and slow submissions', page.traceCpu, disabled)}
+      ${page.traceCpu ? `<p class="setting-desc">${tx('CPU tracing is for diagnosis only.')}</p>` : ''}
       <p class="setting-desc">${tx('Frame generation is always off: VIrage measures rendered frames only.')}</p>
-      <p class="setting-desc">${tx('The launcher records one-second CPU, RAM, GPU-memory and process I/O samples. Detailed samples are saved with each run.')}</p>
+      <p class="setting-desc">${tx('These switches apply only to benchmarks. Each run saves a VIdra.md report in its folder.')}</p>
     </div>
   </section>`
 }
@@ -360,18 +419,33 @@ function renderDetail(run: BenchmarkRun): string {
   ].filter(([, value]) => value !== null) as [string, string | null][] : []
   const percent = (value: number | null | undefined) => value == null ? null : `${number(value)}%`
   const bytes = (value: number | null | undefined) => value == null ? null : formatBytes(value)
+  const count = (value: number | null | undefined) => value == null ? null : String(value)
   const resourceFacts: [string, string | null][] = resources ? [
     ['Telemetry samples', number(resources.samples)],
     ['System CPU average / peak', [percent(resources.systemCpuAvgPct), percent(resources.systemCpuPeakPct)].filter(Boolean).join(' / ') || null],
     ['Benchmark CPU average / peak (100% = one core)', [percent(resources.gameCpuAvgPct), percent(resources.gameCpuPeakPct)].filter(Boolean).join(' / ') || null],
     ['System RAM peak / total', [bytes(resources.systemRamPeakBytes), bytes(resources.systemRamTotalBytes)].filter(Boolean).join(' / ') || null],
-    ['Benchmark process tree peak RAM', bytes(resources.processTreeRamPeakBytes)],
-    ['GPU adapter VRAM peak / budget', [bytes(resources.vramPeakBytes), bytes(resources.vramBudgetBytes)].filter(Boolean).join(' / ') || null],
-    ['GPU shared memory peak / budget', [bytes(resources.sharedGpuPeakBytes), bytes(resources.sharedGpuBudgetBytes)].filter(Boolean).join(' / ') || null],
+    ['Peak committed memory (process tree)', bytes(resources.processTreeRamPeakBytes)],
+    ['Peak resident game RAM', bytes(resources.workingSetPeakBytes)],
+    ['Runtime VRAM peak / budget', resources.runtimeSamples == null || resources.vramPeakBytes == null ? null : [bytes(resources.vramPeakBytes), bytes(resources.vramBudgetBytes)].filter(Boolean).join(' / ')],
+    ['Peak shared GPU memory', resources.runtimeSamples == null ? null : bytes(resources.sharedGpuPeakBytes)],
+    ['Estimated GPU queue activity', percent(resources.queueBusyAvgPct)],
+    ['Small command batches', resources.smallBatchEnabled == null ? null : t(resources.smallBatchEnabled ? 'On' : 'Off')],
+    ['Command translation threads', count(resources.translatorsStarted)],
+    ['Short tasks claimed early', count(resources.adaptiveClaims)],
+    ['Memory released early', bytes(resources.adaptiveRetiredBytes)],
+    ['Game page faults (includes soft faults)', count(resources.pageFaults)],
+    ['Streaming source reads', bytes(resources.storageReadBytes)],
+    ['Streaming allocations reused', count(resources.storageReusedBuffers)],
+    ['Failed streaming requests', count(resources.storageFailed)],
+    ['Traced frame spikes', count(resources.tracedHitches)],
+    ['Critical cache limit', resources.criticalLimitMb == null ? null : `${resources.criticalLimitMb} MiB`],
+    ['Samples with reduced limit', resources.limitedSamples == null ? null : String(resources.limitedSamples)],
+    ['Cache returns rejected by reduced limit', resources.limitRejections == null ? null : String(resources.limitRejections)],
     ['Benchmark process tree read / write', [bytes(resources.processReadBytes), bytes(resources.processWriteBytes)].filter(Boolean).join(' / ') || null],
   ].filter(([, value]) => value !== null) as [string, string | null][] : []
   const resourceDetails = resourceFacts.length
-    ? `<h3>${tx('Resource diagnostics')}</h3>${hostFacts.length ? `<dl class="bench-facts">${hostFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl>` : ''}<dl class="bench-facts">${resourceFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl><p class="setting-desc">${tx('One-second samples are saved in resources.json in the run folder. GPU memory is adapter-wide; process-tree RAM and CPU include the launcher benchmark runner, runtime and game.')}</p>`
+    ? `<h3>${tx('Resource diagnostics')}</h3>${hostFacts.length ? `<dl class="bench-facts">${hostFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl>` : ''}<dl class="bench-facts">${resourceFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl><p class="setting-desc">${tx('System CPU and RAM include loading. GPU queue activity estimates time with work queued, not hardware utilization.')}</p>`
     : hostFacts.length
       ? `<h3>${tx('System snapshot')}</h3><dl class="bench-facts">${hostFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl>`
     : ''
@@ -379,6 +453,7 @@ function renderDetail(run: BenchmarkRun): string {
     <p>${esc(run.adapter ?? t('Unknown graphics card'))} · VIdra ${esc(run.vodka)} · VIrage ${esc(run.virage)}</p>
     ${run.duration !== null ? `<p>${tx('Duration: {0} s', run.duration)}</p>` : ''}
     ${run.message ? `<p class="bench-error">${esc(backendText(run.message))}</p>` : ''}
+    ${run.status === 'complete' && !run.warmup && exclusion(run) ? `<p class="bench-error">${tx(exclusion(run)!)}</p>` : ''}
     <dl class="bench-facts">${SAVED.map(([key, label]) => `<dt>${tx(label)}</dt><dd>${run.settings[key] ? esc(displayValue(key, run.settings[key])) : '—'}</dd>`).join('')}</dl>
     ${passes}
     ${resourceDetails}
@@ -402,7 +477,7 @@ function renderHistory(): string {
         aria-label="${esc(name)}"${can ? '' : ` disabled title="${esc(unavailableReason(run))}"`}>${icons.check}</button></td>
       <td>${esc(date(run.started))}</td>
       <td>${esc(trackName(run.track))}</td>
-      <td>${esc(variantName(run.variant))} · ${run.warmup ? tx('Warm-up') : run.repeat}</td>
+      <td>${esc(variantName(run.variant) + experiment(run))} · ${run.warmup ? tx('Warm-up') : run.repeat}</td>
       <td>${tx(STATUS[run.status] ?? 'Interrupted')}</td>
       <td>${run.summary ? number(run.summary.fps_mean) : '—'}</td>
       <td><button type="button" class="bench-toggle bench-detail-toggle" id="bench-details-${esc(run.id)}" data-bench-detail="${esc(run.id)}" aria-expanded="${open}"
@@ -487,6 +562,13 @@ async function start(): Promise<void> {
       repeats: page.repeats,
       warmup: page.warmup,
       uncapped: page.uncapped,
+      translators: page.translators,
+      adaptiveSteal: page.adaptiveSteal,
+      adaptivePool: page.adaptivePool,
+      storageReuse: page.storageReuse,
+      smallBatch: page.smallBatch,
+      lowMemory: page.lowMemory,
+      traceCpu: page.traceCpu,
       variants: page.variants,
     })
   } catch (reason) {
@@ -510,7 +592,7 @@ async function generate(): Promise<void> {
       failure: t('Could not create the PNG report.'),
       track: trackName(runs[0].track),
       metrics: [t('Average FPS'), t('FPS at p95'), t('FPS at p99')],
-      name: run => variantName(run.variant) + ' · ' + run.repeat,
+      name: run => variantName(run.variant) + experiment(run) + ' · ' + run.repeat,
       number,
       settings: run => SAVED.slice(0, 8).filter(([key]) => key in run.settings).map(([key, label]) =>
         `${t(label)}${getLanguage() === 'fr' ? '\u00a0: ' : ': '}${displayValue(key, run.settings[key] ?? 'default')}`),
@@ -645,12 +727,19 @@ function onChange(event: Event): void {
   const target = event.target as HTMLInputElement | HTMLSelectElement
   const data = target.dataset
   if ('benchTrack' in data) page.track = target.value
+  else if ('benchTranslators' in data) page.translators = Number(target.value)
   else if (data.benchField) {
     page.variants[Number(data.benchIndex)][data.benchField as VariantKey] = target.value
   } else if (data.benchSwitch) {
     const checked = (target as HTMLInputElement).checked
     if (data.benchSwitch === 'warmup') page.warmup = checked
     else if (data.benchSwitch === 'uncapped') page.uncapped = checked
+    else if (data.benchSwitch === 'smallBatch') page.smallBatch = checked
+    else if (data.benchSwitch === 'adaptiveSteal') page.adaptiveSteal = checked
+    else if (data.benchSwitch === 'adaptivePool') page.adaptivePool = checked
+    else if (data.benchSwitch === 'storageReuse') page.storageReuse = checked
+    else if (data.benchSwitch === 'lowMemory') page.lowMemory = checked
+    else if (data.benchSwitch === 'traceCpu') page.traceCpu = checked
     else if (data.benchSwitch === 'showWarmup') page.showWarmup = checked
   } else return
   event.stopPropagation()

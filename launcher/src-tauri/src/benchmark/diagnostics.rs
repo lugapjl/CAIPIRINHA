@@ -1,0 +1,606 @@
+//! Read only this run's files after VIrage exits. Historical launcher DXGI
+//! readings are not attributable to the game, even on single-GPU systems.
+use super::*;
+use std::io::{BufRead, BufReader, Read};
+
+pub(super) fn configure(runner: &mut Command, request: &Request, snapshot: &mut Values) {
+    let threads = request.translators.to_string();
+    runner.env("LARP_THIN_THREADS", &threads);
+    snapshot.insert("translators".into(), threads);
+    for (key, env, enabled) in [
+        (
+            "adaptive_steal",
+            "LARP_THIN_ADAPTIVE_STEAL",
+            request.adaptive_steal,
+        ),
+        (
+            "adaptive_pool",
+            "LARP_MIPS_ADAPTIVE_POOL",
+            request.adaptive_pool,
+        ),
+        (
+            "storage_reuse",
+            "LARP_DSTORAGE_REUSE",
+            request.storage_reuse,
+        ),
+    ] {
+        let value = if enabled { "1" } else { "0" };
+        runner.env(env, value);
+        snapshot.insert(key.into(), value.into());
+    }
+    let batch = if request.small_batch { "1" } else { "0" };
+    let limit = if request.low_memory { "64" } else { "128" };
+    let trace = if request.trace_cpu { "1" } else { "0" };
+    runner
+        .env("LARP_THIN_SMALL_BATCH", batch)
+        .env("LARP_MIPS_CRITICAL_POOL_MB", limit)
+        .env("LARP_LOG_BENCHMARK", "1")
+        .env("LARP_CARD_CLOCK", "1")
+        .env("LARP_LOG_THREAD_CPU", trace)
+        .env("LARP_LOG_HITCH_DETAIL", trace)
+        .env(
+            "LARP_THIN_TRACE_MS",
+            if request.trace_cpu { "10" } else { "0" },
+        );
+    snapshot.insert("thin_small_batch".into(), batch.into());
+    snapshot.insert("critical_pool_mb".into(), limit.into());
+    snapshot.insert("trace_cpu".into(), trace.into());
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct RuntimeSample {
+    qpc_ns: u64,
+    queue_busy_pct: Option<f64>,
+    vram_bytes: Option<u64>,
+    budget_bytes: Option<u64>,
+    shared_bytes: Option<u64>,
+    read_limit_mb: Option<u64>,
+    rejected: Option<u64>,
+    pool_hits: Option<u64>,
+    pool_misses: Option<u64>,
+    pool_hits_bytes: Option<u64>,
+    pool_misses_bytes: Option<u64>,
+    page_faults: Option<u64>,
+    commit_bytes: Option<u64>,
+    working_set_bytes: Option<u64>,
+    adaptive_claims: Option<u64>,
+    adaptive_samples: Option<u64>,
+    adaptive_retired_bytes: Option<u64>,
+    adaptive_retired_blocks: Option<u64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct StreamSample {
+    qpc_ns: u64,
+    read_bytes: Option<u64>,
+    inflate_ns: Option<u64>,
+    unpack_ns: Option<u64>,
+    requests: Option<u64>,
+    failed: Option<u64>,
+    cache_hits: Option<u64>,
+    store_hits: Option<u64>,
+    reuse_requests: Option<u64>,
+    reused_buffers: Option<u64>,
+    reused_bytes: Option<u64>,
+    exact_matches: Option<u64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct FrameContext {
+    qpc_ns: u64,
+    hitch: bool,
+    dt_us: u64,
+    thin_us: Option<u64>,
+    gpu_wait_us: Option<u64>,
+    present_us: Option<u64>,
+    submissions: Option<u64>,
+    max_submit_gap_us: Option<u64>,
+    since_submit_us: Option<u64>,
+    inline_us: Option<u64>,
+    sleep_us: Option<u64>,
+    adaptive_claims: Option<u64>,
+    faults: Option<u64>,
+    read_bytes: Option<u64>,
+}
+
+// Never mix loading with measured gameplay or treat a missing counter as zero.
+fn delta<T>(samples: &[T], counter: impl Fn(&T) -> Option<u64>) -> Option<u64> {
+    let [first, .., last] = samples else {
+        return None;
+    };
+    counter(last)?.checked_sub(counter(first)?)
+}
+
+fn field<T: std::str::FromStr>(line: &str, name: &str) -> Option<T> {
+    line.split_ascii_whitespace().find_map(|word| {
+        let (key, value) = word.split_once('=')?;
+        (key == name).then(|| value.parse().ok()).flatten()
+    })
+}
+
+fn lines(path: &Path, mut visit: impl FnMut(&str)) {
+    let Ok(file) = File::open(path) else { return };
+    let mut reader = BufReader::new(file.take(64 << 20));
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => visit(&String::from_utf8_lossy(&buf)),
+        }
+    }
+}
+
+pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
+    let Some(root) = directories(dir)
+        .into_iter()
+        .find(|d| d.join("run.json").is_file())
+    else {
+        return;
+    };
+    let Some(run) = read_json::<serde_json::Value>(&root.join("run.json")) else {
+        return;
+    };
+    let window = run["capture_start_qpc_ns"]
+        .as_u64()
+        .zip(run["capture_end_qpc_ns"].as_u64());
+    let in_flight = |qpc: u64| window.is_some_and(|(start, end)| (start..=end).contains(&qpc));
+    let summary = &mut out.summary;
+    lines(&root.join("victory.log"), |line| {
+        if line.contains("hitch reporting (LARP_HITCH_MS")
+            && field(line, "submission_detail") == Some(true)
+        {
+            if window.is_some() {
+                summary.traced_hitches.get_or_insert(0);
+            }
+        } else if line.contains("full overlay: thread CPU time") {
+            *summary.thread_readings.get_or_insert(0) += 1;
+        } else if line.contains("deferred lists: submission time on the calling thread") {
+            *summary.slow_submissions.get_or_insert(0) += 1;
+        } else if line.contains("hitch: frame context") {
+            let (Some(qpc_ns), Some(hitch), Some(dt_us)) = (
+                field(line, "qpc_ns").filter(|t| in_flight(*t)),
+                field(line, "hitch"),
+                field(line, "dt_us"),
+            ) else {
+                return;
+            };
+            out.frame_context.push(FrameContext {
+                qpc_ns,
+                hitch,
+                dt_us,
+                thin_us: field(line, "thin_us"),
+                gpu_wait_us: field(line, "gpu_wait_us"),
+                present_us: field(line, "present_us"),
+                submissions: field(line, "submissions"),
+                max_submit_gap_us: field(line, "max_submit_gap_us"),
+                since_submit_us: field(line, "since_submit_us"),
+                inline_us: field(line, "inline_us"),
+                sleep_us: field(line, "sleep_us"),
+                adaptive_claims: field(line, "adaptive_claims"),
+                faults: field(line, "faults"),
+                read_bytes: field(line, "read_bytes"),
+            });
+        } else if line.contains("benchmark: streaming sample") {
+            let Some(qpc_ns) = field(line, "qpc_ns").filter(|t| in_flight(*t)) else {
+                return;
+            };
+            out.streaming.push(StreamSample {
+                qpc_ns,
+                read_bytes: field(line, "read_bytes"),
+                inflate_ns: field(line, "inflate_ns"),
+                unpack_ns: field(line, "unpack_ns"),
+                requests: field(line, "requests"),
+                failed: field(line, "failed"),
+                cache_hits: field(line, "cache_hits"),
+                store_hits: field(line, "store_hits"),
+                reuse_requests: field(line, "reuse_requests"),
+                reused_buffers: field(line, "reused_buffers"),
+                reused_bytes: field(line, "reused_bytes"),
+                exact_matches: field(line, "exact_matches"),
+            });
+        } else if line.contains("benchmark: runtime sample") {
+            let Some(qpc_ns) = field(line, "qpc_ns").filter(|t| in_flight(*t)) else {
+                return;
+            };
+            out.runtime.push(RuntimeSample {
+                qpc_ns,
+                queue_busy_pct: field::<f64>(line, "queue_busy_pct")
+                    .filter(|p| (0.0..=100.0).contains(p)),
+                vram_bytes: field(line, "vram_bytes"),
+                budget_bytes: field(line, "budget_bytes"),
+                shared_bytes: field(line, "shared_bytes"),
+                read_limit_mb: field(line, "read_limit_mb"),
+                rejected: field(line, "rejected"),
+                pool_hits: field(line, "pool_hits"),
+                pool_misses: field(line, "pool_misses"),
+                pool_hits_bytes: field(line, "pool_hits_bytes"),
+                pool_misses_bytes: field(line, "pool_misses_bytes"),
+                page_faults: field(line, "page_faults"),
+                commit_bytes: field(line, "commit_bytes"),
+                working_set_bytes: field(line, "working_set_bytes"),
+                adaptive_claims: field(line, "adaptive_claims"),
+                adaptive_samples: field(line, "adaptive_samples"),
+                adaptive_retired_bytes: field(line, "adaptive_retired_bytes"),
+                adaptive_retired_blocks: field(line, "adaptive_retired_blocks"),
+            });
+        } else if line.contains("deferred lists: list calls") {
+            summary.small_batch_enabled = field(line, "small_batch");
+            summary.translator_target = field(line, "threads");
+            summary.translators_started = field(line, "threads_started");
+            summary.adaptive_steal = field(line, "adaptive_steal");
+            if field::<u64>(line, "trace_us") == Some(10_000) {
+                summary.slow_submissions.get_or_insert(0);
+            }
+        } else if line.contains("mips: read pool configuration")
+            && field(line, "read_pool_enabled") == Some(true)
+        {
+            summary.critical_limit_mb = field(line, "read_critical_limit_mb");
+            summary.adaptive_pool = field(line, "read_pool_adaptive");
+        } else if line.contains("dstorage: workers") {
+            summary.storage_reuse = field(line, "dstorage_reuse");
+        }
+    });
+    if !out.frame_context.is_empty() {
+        summary.traced_hitches = Some(out.frame_context.iter().filter(|f| f.hitch).count() as u64);
+    }
+    summary.working_set_peak_bytes = out.runtime.iter().filter_map(|r| r.working_set_bytes).max();
+    // VIrage timestamps the game's resident set separately from Job commit.
+    lines(&root.join("metrics/virage.jsonl"), |line| {
+        if !line.contains("process.working_set_bytes") {
+            return;
+        }
+        let Ok(m) = serde_json::from_str::<serde_json::Value>(line) else {
+            return;
+        };
+        if m["metric"] == "process.working_set_bytes"
+            && m["qpc_ns"].as_u64().is_some_and(in_flight)
+            && let Some(bytes) = m["value"].as_u64()
+        {
+            summary.working_set_peak_bytes = summary.working_set_peak_bytes.max(Some(bytes));
+        }
+    });
+    summary.runtime_samples = Some(out.runtime.len());
+    // Loading may have hit critical pressure long before the measured route.
+    // Use only samples and counter deltas inside the capture window.
+    if out.runtime.iter().any(|r| r.read_limit_mb.is_some()) {
+        summary.limited_samples = Some(
+            out.runtime
+                .iter()
+                .filter(|r| r.read_limit_mb == Some(64))
+                .count() as u64,
+        );
+    }
+    summary.limit_rejections = delta(&out.runtime, |r| r.rejected);
+    summary.page_faults = delta(&out.runtime, |r| r.page_faults);
+    summary.pool_hits_bytes = delta(&out.runtime, |r| r.pool_hits_bytes);
+    summary.pool_misses_bytes = delta(&out.runtime, |r| r.pool_misses_bytes);
+    summary.adaptive_claims = delta(&out.runtime, |r| r.adaptive_claims);
+    summary.adaptive_samples = delta(&out.runtime, |r| r.adaptive_samples);
+    summary.adaptive_retired_bytes = delta(&out.runtime, |r| r.adaptive_retired_bytes);
+    summary.storage_read_bytes = delta(&out.streaming, |r| r.read_bytes);
+    summary.storage_reused_buffers = delta(&out.streaming, |r| r.reused_buffers);
+    summary.storage_failed = delta(&out.streaming, |r| r.failed);
+    summary.inflate_ns = delta(&out.streaming, |r| r.inflate_ns);
+    summary.unpack_ns = delta(&out.streaming, |r| r.unpack_ns);
+    let (sum, count) = out
+        .runtime
+        .iter()
+        .filter_map(|r| r.queue_busy_pct)
+        .fold((0., 0usize), |(s, n), p| (s + p, n + 1));
+    if count > 0 {
+        summary.queue_busy_avg_pct = Some(sum / count as f64);
+    }
+    summary.vram_peak_bytes = out.runtime.iter().filter_map(|r| r.vram_bytes).max();
+    summary.vram_budget_bytes = out.runtime.iter().find_map(|r| r.budget_bytes);
+    summary.shared_gpu_peak_bytes = out.runtime.iter().filter_map(|r| r.shared_bytes).max();
+    if summary.vram_peak_bytes.is_none()
+        && let Some(obs) = settings::load_vram_observed(&root.join("data"))
+    {
+        summary.vram_peak_bytes = Some(u64::from(obs.peak_used_mb) << 20);
+        summary.vram_budget_bytes = Some(u64::from(obs.median_budget_mb) << 20);
+    }
+}
+
+fn check_mode(meta: &Metadata) -> &'static str {
+    if meta.warmup {
+        return "Aquecimento";
+    }
+    if meta.status != "complete" {
+        return "Captura fora da comparação";
+    }
+    if meta.settings.get("trace_cpu").is_some_and(|v| v == "1") {
+        return "Diagnóstico com rastreamento";
+    }
+    let Some(s) = meta.resources.as_ref() else {
+        return "Sem telemetria";
+    };
+    let expected_cpu = meta
+        .settings
+        .get("thin_small_batch")
+        .is_some_and(|v| v == "1");
+    let expected_ram = meta
+        .settings
+        .get("critical_pool_mb")
+        .and_then(|v| v.parse::<u64>().ok());
+    let requested_threads = meta
+        .settings
+        .get("translators")
+        .and_then(|v| v.parse::<u64>().ok());
+    let requested = |key: &str| meta.settings.get(key).map(|v| v == "1");
+    if s.small_batch_enabled != Some(expected_cpu)
+        || s.critical_limit_mb != expected_ram
+        || expected_ram.is_none()
+        || !matches!(s.translators_started, Some(1..))
+        || s.translators_started != s.translator_target
+        || (requested_threads != Some(0) && requested_threads != s.translators_started)
+        || s.adaptive_steal != requested("adaptive_steal")
+        || s.adaptive_pool != requested("adaptive_pool")
+        || s.storage_reuse != requested("storage_reuse")
+    {
+        return "Configuração experimental sem confirmação";
+    }
+    if expected_ram == Some(64) && s.limited_samples.unwrap_or_default() == 0 {
+        return "O limite de 64 MiB não teve ativação confirmada";
+    }
+    "Passagem concluída com configuração confirmada"
+}
+
+// Checkpoints rename the phase during flight. Use the measured swap chain
+// across all checkpoints and require VIrage's exact interval count.
+fn frame_stats(dir: &Path, summary: &serde_json::Value) -> Option<String> {
+    let expected = summary["samples"].as_u64()?;
+    let chain = summary["swap_chain"].as_str()?;
+    if !(1..=2_000_000).contains(&expected) {
+        return None;
+    }
+    let root = directories(dir)
+        .into_iter()
+        .find(|d| d.join("run.json").is_file())?;
+    let mut times = Vec::new();
+    let mut columns: Option<(usize, usize)> = None;
+    lines(&root.join("frames.csv"), |line| {
+        let cells: Vec<_> = line.trim().split(',').collect();
+        if let Some((swap, time)) = columns {
+            if cells.get(swap).copied() == Some(chain)
+                && times.len() <= expected as usize
+                && let Some(ms) = cells.get(time).and_then(|v| v.parse::<f64>().ok())
+                && ms.is_finite()
+                && ms > 0.0
+            {
+                times.push(ms);
+            }
+        } else {
+            let index = |name: &str| cells.iter().position(|v| *v == name);
+            columns = index("swap_chain").zip(index("frametime_ms"));
+        }
+    });
+    if times.len() != expected as usize {
+        return None;
+    }
+    let tail = times.len().div_ceil(100);
+    times.sort_unstable_by(|a, b| b.total_cmp(a));
+    let low = 1000.0 * tail as f64 / times[..tail].iter().sum::<f64>();
+    let over = |limit| times.iter().take_while(|&&v| v > limit).count();
+    Some(format!(
+        "1% low de {low:.2} FPS. Dos {expected} intervalos, {} passaram de 50 ms e {} passaram de 100 ms. O maior durou {:.2} ms.\n\n",
+        over(50.0),
+        over(100.0),
+        times[0]
+    ))
+}
+
+fn write_spikes(doc: &mut String, frames: &[FrameContext]) {
+    use std::fmt::Write as _;
+    let mut spikes: Vec<_> = frames.iter().filter(|f| f.hitch).collect();
+    if spikes.is_empty() {
+        return;
+    }
+    spikes.sort_unstable_by_key(|f| (std::cmp::Reverse(f.dt_us), f.qpc_ns));
+    doc.push_str("### Maiores picos na captura\n\n| Quadro (ms) | Tradução (ms) | Espera por tradutores (ms) | Espera por GPU (ms) | Envios | Desde o último envio (ms) | Faltas de página | Leitura do processo (KiB) |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+    let ms = |v: Option<u64>| v.map_or("—".into(), |v| format!("{:.1}", v as f64 / 1e3));
+    let count = |v: Option<u64>| v.map_or("—".into(), |v| v.to_string());
+    for f in spikes.into_iter().take(3) {
+        let _ = writeln!(
+            doc,
+            "| {} | {} | {} | {} | {} | {} | {} | {} |",
+            ms(Some(f.dt_us)),
+            ms(f.thin_us),
+            ms(f.sleep_us),
+            ms(f.gpu_wait_us),
+            count(f.submissions),
+            ms(f.since_submit_us),
+            count(f.faults),
+            count(f.read_bytes.map(|b| b >> 10))
+        );
+    }
+    doc.push_str("\nA tradução inclui esperas. O último envio pode pertencer a um quadro anterior. Leituras e faltas de página abrangem o processo inteiro.\n\n");
+}
+
+pub(super) fn write_report(dir: &Path, meta: &Metadata, frames: &[FrameContext]) {
+    use std::fmt::Write as _;
+    let setting = |key: &str| meta.settings.get(key).map_or("—", String::as_str);
+    let mut doc = format!(
+        "# VIdra | {}\n\n**{}** · {} · repetição {} · {}\n\n",
+        meta.track,
+        check_mode(meta),
+        meta.status,
+        meta.repeat,
+        if meta.warmed {
+            "com aquecimento prévio"
+        } else {
+            "sem aquecimento prévio"
+        }
+    );
+    if let Some(run) = report::<serde_json::Value>(dir) {
+        if run["reason"] == "Windows load counters stopped responding" {
+            doc.push_str(
+                "Os contadores do Windows pararam de responder. Os dados são parciais.\n\n",
+            );
+        }
+        if let Some(ns) = run["capture_start_qpc_ns"]
+            .as_u64()
+            .zip(run["capture_end_qpc_ns"].as_u64())
+            .and_then(|(start, end)| end.checked_sub(start))
+        {
+            let _ = writeln!(doc, "Captura de {:.1} s\n", ns as f64 / 1e9);
+        }
+        if let Ok(s) = serde_json::from_value::<Summary>(run["summary"].clone()) {
+            let _ = writeln!(
+                doc,
+                "| FPS médio | p95 | p99 |\n| ---: | ---: | ---: |\n| {:.2} | {:.2} ms | {:.2} ms |\n",
+                s.fps_mean, s.frametime_p95_ms, s.frametime_p99_ms
+            );
+            if let Some(stats) = frame_stats(dir, &run["summary"]) {
+                doc.push_str(&stats);
+            }
+        }
+    }
+    let _ = writeln!(
+        doc,
+        "## Ajustes pedidos (1 = ligado)\n\n- Threads de tradução (0 = automático) — {}\n- Lotes pequenos de CPU — {}\n- Tradução adaptativa — {}\n- Cache sob pressão crítica — {} MiB\n- Liberação adaptativa de RAM — {}\n- Reutilização de alocações de streaming — {}\n- Rastreamento de CPU — {}\n",
+        setting("translators"),
+        setting("thin_small_batch"),
+        setting("adaptive_steal"),
+        setting("critical_pool_mb"),
+        setting("adaptive_pool"),
+        setting("storage_reuse"),
+        setting("trace_cpu")
+    );
+    if let Some(s) = &meta.resources {
+        let show = |v: Option<u64>| v.map_or("—".into(), |n| n.to_string());
+        let mib = |v: Option<u64>| show(v.map(|b| b >> 20));
+        let pct = |v: Option<f64>| v.map_or("—".into(), |p| format!("{p:.1}%"));
+        let seconds = |v: Option<u64>| v.map_or("—".into(), |n| format!("{:.2}", n as f64 / 1e9));
+        let switch = |v: Option<bool>| v.map_or("—", |b| if b { "ligado" } else { "desligado" });
+        if setting("trace_cpu") == "1" {
+            let _ = writeln!(
+                doc,
+                "## Rastreamento da sessão\n\n- Leituras de CPU por thread — {}\n- Envios de comandos com pelo menos 10 ms — {}\n- Picos com contexto dentro da captura — {}\n\nConsulte `frame_context` em `resources.json` e `victory.log`. Cada pico inclui até quatro quadros anteriores e dois seguintes. Os tempos podem se sobrepor.\n",
+                show(s.thread_readings),
+                show(s.slow_submissions),
+                show(s.traced_hitches)
+            );
+            write_spikes(&mut doc, frames);
+        }
+        let _ = writeln!(
+            doc,
+            "## Leituras do runtime\n\n- Threads de tradução iniciadas / previstas — {} / {}\n- Lotes pequenos de CPU — {}\n- Tradução adaptativa — {}\n- Tarefas curtas assumidas antecipadamente — {}\n- Limite crítico recebido (MiB) — {}\n- Amostras com limite reduzido — {}\n- Devoluções ao cache recusadas pelo limite reduzido — {}\n",
+            show(s.translators_started),
+            show(s.translator_target),
+            switch(s.small_batch_enabled),
+            switch(s.adaptive_steal),
+            show(s.adaptive_claims),
+            show(s.critical_limit_mb),
+            show(s.limited_samples),
+            show(s.limit_rejections)
+        );
+        let _ = writeln!(
+            doc,
+            "## Memória e streaming durante o percurso\n\n- Liberação adaptativa — {}\n- Amostras críticas da política adaptativa — {}\n- Total liberado antecipadamente (MiB) — {}\n- Capacidade dos buffers reutilizados / sem acerto (MiB) — {} / {}\n- Faltas de página do jogo — {}\n- Reutilização de alocações de streaming — {}\n- Alocações Arc reutilizadas — {}\n- Leituras dos arquivos de origem (MiB) — {}\n- Tempo acumulado de zlib / BCPack (s) — {} / {}\n- Requisições de streaming com falha — {}\n\nOs totais cobrem o intervalo entre a primeira e a última amostra do percurso. Faltas de página incluem as resolvidas em RAM. Leituras podem vir do cache do sistema. A descompressão soma o tempo de threads que podem trabalhar em paralelo.\n",
+            switch(s.adaptive_pool),
+            show(s.adaptive_samples),
+            mib(s.adaptive_retired_bytes),
+            mib(s.pool_hits_bytes),
+            mib(s.pool_misses_bytes),
+            show(s.page_faults),
+            switch(s.storage_reuse),
+            show(s.storage_reused_buffers),
+            mib(s.storage_read_bytes),
+            seconds(s.inflate_ns),
+            seconds(s.unpack_ns),
+            show(s.storage_failed)
+        );
+        let _ = writeln!(
+            doc,
+            "- CPU média do sistema na sessão — {}\n- RAM mínima disponível na sessão (MiB) — {}\n- Pico de RAM residente do jogo na captura (MiB) — {}\n- Pico de VRAM observado (MiB) — {}\n- Ocupação média estimada das filas da GPU na captura — {}\n",
+            pct(s.system_cpu_avg_pct),
+            mib(s
+                .system_ram_total_bytes
+                .zip(s.system_ram_peak_bytes)
+                .map(|(t, p)| t.saturating_sub(p))),
+            mib(s.working_set_peak_bytes),
+            mib(s.vram_peak_bytes),
+            pct(s.queue_busy_avg_pct)
+        );
+        doc.push_str("A sessão inclui o carregamento. A ocupação das filas estima o tempo com trabalho enfileirado. A VRAM usa as amostras da captura ou, na ausência delas, o registro da sessão. O traço indica dado indisponível.\n");
+    }
+    if let Err(e) = settings::atomic_write(&dir.join("VIdra.md"), doc.as_bytes()) {
+        eprintln!("Could not save VIdra.md: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_filters_loading_and_matches_only_confirmed_options() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("capture");
+        fs::create_dir(&root).unwrap();
+        fs::write(
+            root.join("run.json"),
+            r#"{"capture_start_qpc_ns":100,"capture_end_qpc_ns":200}"#,
+        )
+        .unwrap();
+        fs::write(root.join("victory.log"), concat!(
+            "deferred lists: list calls threads=6 threads_started=6 small_batch=false adaptive_steal=true\n",
+            "mips: read pool configuration read_pool_enabled=true read_critical_limit_mb=128 read_pool_adaptive=false\n",
+            "dstorage: workers dstorage_reuse=false\n",
+            "benchmark: runtime sample qpc_ns=99 adaptive_claims=1 page_faults=1\n",
+            "benchmark: runtime sample qpc_ns=100 adaptive_claims=10 page_faults=90 pool_hits=40\n",
+            "benchmark: streaming sample qpc_ns=100 read_bytes=850 failed=0\n",
+            "hitch: frame context qpc_ns=150 hitch=true dt_us=92000 faults=17\n",
+            "benchmark: runtime sample qpc_ns=200 adaptive_claims=16 page_faults=110 pool_hits=60\n",
+            "benchmark: streaming sample qpc_ns=200 read_bytes=1024 failed=0\n",
+            "benchmark: streaming sample qpc_ns=201 read_bytes=2048 failed=2\n",
+            "hitch: frame context qpc_ns=201 hitch=true dt_us=220000\n",
+        )).unwrap();
+        let mut report = ResourceReport {
+            schema: 3,
+            summary: ResourceSummary::default(),
+            runtime: vec![],
+            samples: vec![],
+            streaming: vec![],
+            frame_context: vec![],
+        };
+        collect(dir.path(), &mut report);
+        let summary = report.summary;
+        assert_eq!(summary.adaptive_claims, Some(6));
+        assert_eq!(summary.page_faults, Some(20));
+        assert_eq!(summary.storage_read_bytes, Some(174));
+        assert_eq!(summary.storage_failed, Some(0));
+        assert_eq!(summary.unpack_ns, None);
+        assert_eq!(summary.traced_hitches, Some(1));
+        assert_eq!(report.frame_context[0].faults, Some(17));
+        let mut spikes = String::new();
+        write_spikes(&mut spikes, &report.frame_context);
+        assert!(spikes.contains("| 92.0 |"));
+        assert!(!spikes.contains("| 220.0 |"));
+        let request = serde_json::from_str::<Request>(
+            r#"{"track":"atlantic","warmup":true,"uncapped":true,"repeats":3,"variants":[],"adaptiveSteal":true}"#
+        ).unwrap();
+        let mut runner = Command::new("virage.exe");
+        runner
+            .env("LARP_THIN_THREADS", "5")
+            .env("LARP_DSTORAGE_REUSE", "1");
+        let mut meta: Metadata = serde_json::from_str(
+            r#"{"batch":"test","variant":0,"repeat":1,"warmup":false,"warmed":true,"started":0,"track":"atlantic","status":"complete","settings":{},"vodka":"","virage":""}"#
+        ).unwrap();
+        configure(&mut runner, &request, &mut meta.settings);
+        assert_eq!(env_value(&runner, "LARP_THIN_THREADS"), Some("0"));
+        assert_eq!(env_value(&runner, "LARP_DSTORAGE_REUSE"), Some("0"));
+        assert_eq!(env_value(&runner, "LARP_THIN_ADAPTIVE_STEAL"), Some("1"));
+        meta.resources = Some(summary);
+        assert_eq!(
+            check_mode(&meta),
+            "Passagem concluída com configuração confirmada"
+        );
+        meta.settings.insert("translators".into(), "5".into());
+        assert_eq!(
+            check_mode(&meta),
+            "Configuração experimental sem confirmação"
+        );
+    }
+}

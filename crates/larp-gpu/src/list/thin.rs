@@ -3258,6 +3258,7 @@ fn early_large_enabled(by_size: bool, asked: Option<&str>) -> bool {
 
 fn start() {
     let n = threads();
+    let report_threads = trace_us() != 0 || larp_core::switch::on("LARP_LOG_THREAD_CPU");
     let prio_mode = priority_mode();
     let fast_cores = fast_cores_enabled();
     let by_size = largest_first();
@@ -3281,6 +3282,7 @@ fn start() {
     if !early_priority() && is_on(std::env::var("LARP_THIN_ADAPTIVE_SHED").ok().as_deref()) {
         tracing::warn!("LARP_THIN_ADAPTIVE_SHED needs LARP_THIN_EARLY_PRIORITY: disabled for this run");
     }
+    let mut threads_started = 0usize;
     for i in 0..n {
         LIVE_WORKERS.fetch_add(1, AcqRel);
         let lifetime = WorkerLifetime;
@@ -3289,6 +3291,9 @@ fn start() {
             TRANSLATOR.set(true);
             let slot = i.min(MOST_THREADS - 1);
             SHARD.set(slot);
+            if report_threads {
+                tracing::info!(tid = crate::host::thread_id(), worker = i, "deferred lists: translation worker");
+            }
             if fast_cores {
                 crate::host::frame_thread();
             }
@@ -3387,13 +3392,19 @@ fn start() {
         let thread = crate::pipeline::worker_builder().name(format!("larp-list-{i}"));
         if let Err(e) = thread.spawn(worker) {
             tracing::warn!(error = %e, "deferred lists: a thread less to translate them");
+        } else {
+            threads_started += 1;
         }
     }
     tracing::info!(
         threads = n,
+        threads_started,
         cap_16t = cap_16t(),
         early_priority = early_priority(),
         largest_first = by_size,
+        small_batch = small_batch(),
+        adaptive_steal = adaptive_steal(),
+        trace_us = trace_us(),
         early_large,
         priority = prio_mode.label(),
         priority_hold = priority_hold(),
@@ -3522,9 +3533,30 @@ fn steal_smallest() -> bool {
     *ENABLED.get_or_init(|| !is_off(std::env::var("LARP_THIN_STEAL_SMALLEST").ok().as_deref()))
 }
 
+fn adaptive_steal() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        steal_smallest() && is_on(std::env::var("LARP_THIN_ADAPTIVE_STEAL").ok().as_deref())
+    })
+}
+
 fn prefix_flush() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| !is_off(std::env::var("LARP_THIN_PREFIX_FLUSH").ok().as_deref()))
+}
+
+// Compare both parts of the small-batch experiment on the same executable.
+// Keep the original queue walk and sort unless explicitly requested.
+fn small_batch() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| is_on(std::env::var("LARP_THIN_SMALL_BATCH").ok().as_deref()))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FirstClaim {
+    Workers,
+    Submit,
+    Adaptive,
 }
 
 // Adapted from Tequila v0.2.0. Only reorder translation work, never the
@@ -3533,10 +3565,10 @@ fn promote_pending(
     pending: &mut [Arc<Recording>],
     queue: &Mutex<ReadyQueue>,
     by_size: bool,
-    workers_first: bool,
+    policy: FirstClaim,
 ) -> (Option<Arc<Recording>>, usize) {
     let reserve = Reserve::ours();
-    promote_pending_under(pending, queue, by_size, workers_first, reserve, || reserve.room_now())
+    promote_pending_under(pending, queue, by_size, policy, reserve, || reserve.room_now())
 }
 
 /// [`promote_pending`]. Under a cap on speculative translation the sleeping
@@ -3547,15 +3579,33 @@ fn promote_pending_under(
     pending: &mut [Arc<Recording>],
     queue: &Mutex<ReadyQueue>,
     by_size: bool,
-    workers_first: bool,
+    policy: FirstClaim,
     reserve: Reserve,
     room: impl FnOnce() -> Room,
 ) -> (Option<Arc<Recording>>, usize) {
-    let wake = |ready: &ReadyQueue, promoted: usize| {
-        if reserve.constrained() { ready.takers(room) } else { promoted.min(ready.idle) }
+    let finish = |ready: &mut ReadyQueue, mut first: Option<Arc<Recording>>, mut promoted: usize| {
+        // The promoted prefix contains only queued jobs of this batch. Give
+        // every waking worker first pick, but take one short surplus job
+        // instead of sleeping until all of them have been scheduled. When
+        // everyone is busy the normal smallest-first claim already works.
+        if policy == FirstClaim::Adaptive && promoted > 1 {
+            let waking = reserve.live.load(Acquire).saturating_sub(reserve.active.load(Acquire));
+            if waking > 0 && waking < promoted
+                && let Some((i, words)) = ready.queue.iter().take(promoted).enumerate().skip(waking)
+                    .map(|(i, r)| (i, r.remaining_work()))
+                    .min_by_key(|&(_, words)| words)
+                && words <= CHUNK as u64
+            {
+                first = ready.queue.remove(i);
+                promoted -= 1;
+            }
+        }
+        let wake = if reserve.constrained() { ready.takers(room) } else { promoted.min(ready.idle) };
+        (first, wake)
     };
+    let small = pending.len() < 16 && small_batch();
     if pending.len() > 1 && (by_size || pending.iter().any(|r| r.kind != 0)) {
-        if pending.len() <= 8 {
+        if small && pending.len() <= 8 {
             // Small submissions fit the inline promotion buffer below. Cache
             // each changing work estimate once without a heap allocation.
             // Strict comparison preserves submission order for equal keys.
@@ -3594,13 +3644,13 @@ fn promote_pending_under(
             }
         }
         let mut ordered = slots.iter_mut().filter_map(Option::take);
-        let first = if workers_first { None } else { ordered.next() };
+        let first = if policy == FirstClaim::Submit { ordered.next() } else { None };
         let mut remaining = 0;
         for rec in ordered.rev() {
             ready.queue.push_front(rec);
             remaining += 1;
         }
-        return (first, wake(&ready, remaining));
+        return finish(&mut ready, first, remaining);
     }
     let mut promoted = smallvec::SmallVec::<[Arc<Recording>; 8]>::new();
     let mut ready = held(queue);
@@ -3608,7 +3658,7 @@ fn promote_pending_under(
         return (None, 0);
     }
     for rec in pending {
-        if ready.queue.is_empty() {
+        if small && ready.queue.is_empty() {
             break;
         }
         if !rec.done()
@@ -3619,13 +3669,12 @@ fn promote_pending_under(
         }
     }
     let mut ordered = promoted.into_iter();
-    let first = if workers_first { None } else { ordered.next() };
+    let first = if policy == FirstClaim::Submit { ordered.next() } else { None };
     let remaining = ordered.len();
     for r in ordered.rev() {
         ready.queue.push_front(r);
     }
-    let wake = wake(&ready, remaining);
-    (first, wake)
+    finish(&mut ready, first, remaining)
 }
 
 // Only remove a live queue entry from this batch. Running jobs can
@@ -4251,7 +4300,11 @@ impl Batch {
         let demand_boost = priority_mode() == PriorityMode::Demand;
         let mut inline_us = 0u64;
         let mut sleep_us = 0u64;
+        // Subsets of other_us and sleep_us respectively, in wall time.
+        let mut promote_us = 0u64;
+        let mut dependency_sleep_us = 0u64;
         let mut inline_lists = 0usize;
+        let mut adaptive_claims = 0u64;
         let mut waits = 0usize;
         let mut tail_boosts = 0usize;
         let incomplete = pending.len();
@@ -4276,11 +4329,29 @@ impl Batch {
             // including speculative work uncapped by this deferred submission.
             // Rollback retains the original eager first claim.
             let smallest = steal_smallest();
-            let (mut first, wake) = promote_pending(pending, &READY, by_size, smallest || !steal);
+            let tiny = (1..=CHUNK as u64).contains(&placed.free_words);
+            let policy = if !steal {
+                FirstClaim::Workers
+            } else if !smallest {
+                FirstClaim::Submit
+            } else if !tiny && adaptive_steal() {
+                FirstClaim::Adaptive
+            } else {
+                FirstClaim::Workers
+            };
+            let promote_start = (threshold != 0).then(std::time::Instant::now);
+            let (mut first, wake) = promote_pending(pending, &READY, by_size, policy);
             wake_workers(wake);
+            if let Some(start) = promote_start {
+                promote_us = start.elapsed().as_micros() as u64;
+            }
+            if policy == FirstClaim::Adaptive && first.is_some() {
+                adaptive_claims = 1;
+                crate::host::ADAPTIVE_CLAIMS.fetch_add(1, Relaxed);
+            }
             // Held recordings of less than a chunk between them: translated
             // here, sooner than a thread of ours wakes for them.
-            if steal && first.is_none() && (1..=CHUNK as u64).contains(&placed.free_words) {
+            if steal && first.is_none() && tiny {
                 first = claim_pending(&mut held(&READY).queue, pending, false, 0, 0);
             }
             // Drain all remaining incomplete recordings: prefer stealing any
@@ -4347,7 +4418,14 @@ impl Batch {
                     {
                         let inner = held(&rec.inner);
                         if !settled_unlocked(rec, &inner, placer) {
+                            let start = (threshold != 0).then(std::time::Instant::now);
                             rec.wait_for_change(inner, true, std::time::Duration::from_millis(2));
+                            if let Some(start) = start {
+                                let elapsed = start.elapsed().as_micros() as u64;
+                                dependency_sleep_us += elapsed;
+                                sleep_us += elapsed;
+                                waits += 1;
+                            }
                         }
                     }
                     continue;
@@ -4420,12 +4498,16 @@ impl Batch {
         // submits does once the queue has taken these lists: [`Placing`].)
         let total_us = (thin_t0.elapsed().as_micros() as u64).saturating_sub(send_us);
         crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
+        if threshold != 0 {
+            crate::host::trace_translation(inline_us, sleep_us, adaptive_claims);
+        }
         if threshold != 0 && total_us >= threshold {
             let (closed_us, earlier_close_us, other_us) =
                 submission_trace_us(steal, total_us, closed_us, inline_us, sleep_us);
             tracing::info!(
                 total_us, closed_us, inline_us, sleep_us, inline_lists, waits, incomplete,
                 lists, other_us, earlier_close_us,
+                tid = crate::host::thread_id(), promote_us, dependency_sleep_us, adaptive_claims,
                 tail_boosts = (tail_boosts != 0).then_some(tail_boosts),
                 "deferred lists: submission time on the calling thread"
             );
@@ -6390,7 +6472,7 @@ mod scheduler_tests {
                 assert!(Arc::ptr_eq(&take_required(&mut queue, by_size).unwrap(), r));
             }
             let queue = Mutex::new(ReadyQueue { queue: VecDeque::from(pending.clone()), idle: 3, ..ReadyQueue::new() });
-            let (first, wake) = promote_pending(&mut pending, &queue, by_size, false);
+            let (first, wake) = promote_pending(&mut pending, &queue, by_size, FirstClaim::Submit);
             assert!(Arc::ptr_eq(&first.unwrap(), &compute));
             assert_eq!(wake, 3);
             for (got, want) in pending.iter().zip(expected) {
@@ -6438,7 +6520,7 @@ mod scheduler_tests {
             let other = job(false);
             let queue = Mutex::new(ReadyQueue { queue: jobs.iter().rev().cloned().collect(), idle: n, ..ReadyQueue::new() });
             held(&queue).queue.push_front(other.clone());
-            let (first, wake) = promote_pending(&mut pending, &queue, true, true);
+            let (first, wake) = promote_pending(&mut pending, &queue, true, FirstClaim::Workers);
             assert!(first.is_none());
             assert_eq!(wake, n);
             let ready = &mut held(&queue).queue;
@@ -6499,7 +6581,7 @@ mod scheduler_tests {
                 idle: 4,
                 ..ReadyQueue::new()
             });
-            let (first, wake) = promote_pending(&mut pending, &queue, by_size, false);
+            let (first, wake) = promote_pending(&mut pending, &queue, by_size, FirstClaim::Submit);
             let first = first.unwrap();
             assert_eq!(wake, 2);
             let expected = if by_size { [&big, &tie, &small] } else { [&small, &big, &tie] };
@@ -6545,7 +6627,7 @@ mod scheduler_tests {
                             hits.push_back(expected.remove(i).unwrap());
                         }
                     }
-                    let (first, wake) = promote_pending(&mut pending, &queue, by_size, false);
+                    let (first, wake) = promote_pending(&mut pending, &queue, by_size, FirstClaim::Submit);
                     assert_eq!(first.as_ref().map(Arc::as_ptr), hits.pop_front().as_ref().map(Arc::as_ptr));
                     assert_eq!(wake, idle.min(hits.len()));
                     hits.append(&mut expected);
@@ -6564,7 +6646,7 @@ mod scheduler_tests {
             let submit = || {
                 let mut pending = jobs.clone();
                 gate.wait();
-                promote_pending(&mut pending, &queue, true, false).0.unwrap()
+                promote_pending(&mut pending, &queue, true, FirstClaim::Submit).0.unwrap()
             };
             let a = scope.spawn(submit);
             let b = scope.spawn(submit);
@@ -6594,7 +6676,7 @@ mod scheduler_tests {
             idle: 1,
             ..ReadyQueue::new()
         });
-        let (first, wake) = promote_pending(&mut pending, &queue, true, false);
+        let (first, wake) = promote_pending(&mut pending, &queue, true, FirstClaim::Submit);
         assert!(Arc::ptr_eq(&first.unwrap(), &multi_chunk));
         // 2 remaining promoted items, but only 1 idle worker -> wake == 1.
         assert_eq!(wake, 1);
@@ -7669,6 +7751,47 @@ mod reserve_tests {
     }
 
     #[test]
+    fn adaptive_steal_preserves_worker_picks_and_only_claims_from_this_batch() {
+        for n in [4, 20] {
+            let jobs: Vec<_> = (0..n).map(|i| backlog(if i < 2 { 1 } else { 900 })).collect();
+            let other = backlog(0);
+            let mut pending = jobs.clone();
+            pending.push(jobs[0].clone());
+            let mut ready = ReadyQueue { idle: 2, ..ReadyQueue::new() };
+            ready.queue.push_back(other.clone());
+            ready.queue.extend(jobs.iter().rev().cloned());
+            let queue = Mutex::new(ready);
+            let (first, wake) = promote_pending_under(
+                &mut pending, &queue, true, FirstClaim::Adaptive, reserve(0, 4, 6), || unreachable!(),
+            );
+            assert_eq!(wake, 2);
+            assert!(Arc::ptr_eq(&first.unwrap(), &jobs[0]));
+            let expected = jobs[2..].iter().chain([&jobs[1], &other]).map(id).collect::<Vec<_>>();
+            assert_eq!(ids(&held(&queue).queue), expected);
+        }
+    }
+
+    #[test]
+    fn adaptive_steal_skips_busy_pools_no_surplus_and_long_chains() {
+        for (active, chain, claim) in [(6, 0, false), (4, 0, false), (5, 1, false), (5, 0, true)] {
+            let [large, small] = [backlog(1000), backlog(CHUNK as u64)];
+            small.chain_words.store(chain, Relaxed);
+            let mut pending = [large.clone(), small.clone(), small.clone()];
+            let mut ready = ReadyQueue { idle: 6 - active, ..ReadyQueue::new() };
+            ready.queue.extend([small.clone(), large.clone(), backlog(1)]);
+            let queue = Mutex::new(ready);
+            let (first, wake) = promote_pending_under(
+                &mut pending, &queue, true, FirstClaim::Adaptive, reserve(0, active, 6), || unreachable!(),
+            );
+            assert_eq!(first.as_ref().map(id), claim.then(|| id(&small)));
+            assert_eq!(wake, 6 - active);
+            let ready = held(&queue);
+            assert!(Arc::ptr_eq(&ready.queue[0], &large));
+            assert_eq!(ready.queue.len(), 3 - usize::from(claim));
+        }
+    }
+
+    #[test]
     fn early_large_needs_both_the_word_threshold_and_double_the_front() {
         for cap in [reserve(0, 0, 4), reserve(2, 0, 4)] {
             for (front, words, early) in [(1, 1535, false), (768, 1536, true), (900, 1799, false), (900, 1800, true)] {
@@ -7970,19 +8093,27 @@ mod reserve_tests {
             // Not marked (no early priority, which the cap needs): the cap keeps them.
             let mut pending = own.clone();
             held(&queue).queue.retain(|r| !r.demanded());
-            let (first, wake) = promote_pending_under(&mut pending, &queue, by_size, true, cap, || cap.room(6, Calm));
+            let (first, wake) = promote_pending_under(
+                &mut pending, &queue, by_size, FirstClaim::Workers, cap, || cap.room(6, Calm),
+            );
             assert!(first.is_none());
             assert_eq!(wake, 0);
             assert_eq!(ids(&held(&queue).queue)[..2], own.each_ref().map(id));
-            let (_, wake) = promote_pending_under(&mut pending, &queue, by_size, true, off, || unreachable!());
+            let (_, wake) = promote_pending_under(
+                &mut pending, &queue, by_size, FirstClaim::Workers, off, || unreachable!(),
+            );
             assert_eq!(wake, 2, "as before");
         }
         own.iter().for_each(|r| r.required.store(true, Release));
         let mut pending = own.clone();
-        let (first, wake) = promote_pending_under(&mut pending, &queue, true, true, cap, || cap.room(6, Calm));
+        let (first, wake) = promote_pending_under(
+            &mut pending, &queue, true, FirstClaim::Workers, cap, || cap.room(6, Calm),
+        );
         assert!(first.is_none());
         assert_eq!(wake, 2, "a submission's own, past the cap");
-        let (first, wake) = promote_pending_under(&mut pending, &queue, true, false, cap, || cap.room(6, Calm));
+        let (first, wake) = promote_pending_under(
+            &mut pending, &queue, true, FirstClaim::Submit, cap, || cap.room(6, Calm),
+        );
         assert!(first.is_some());
         assert_eq!(wake, 1, "one is the submitting thread's");
     }
@@ -8479,8 +8610,9 @@ mod reserve_tests {
                         pool.submitting.fetch_add(1, AcqRel);
                         let mut pending = vec![recordings[5].clone(), recordings[7].clone()];
                         pending.iter().for_each(|r| r.required.store(true, Release));
-                        let (first, wake) =
-                            promote_pending_under(&mut pending, &pool.queue, true, true, pool.reserve, || pool.room());
+                        let (first, wake) = promote_pending_under(
+                            &mut pending, &pool.queue, true, FirstClaim::Workers, pool.reserve, || pool.room(),
+                        );
                         assert!(first.is_none());
                         assert_eq!(wake, 2);
                         wake_on(&pool.work, wake);

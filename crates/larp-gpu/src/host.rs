@@ -27,6 +27,7 @@ use crate::hostmem::Pool;
 mod cardwait;
 mod ending;
 mod hitch_detail;
+mod hitch_history;
 mod sweepfree;
 mod vblanks;
 mod fedscatter;
@@ -3266,6 +3267,45 @@ fn card_clock_enabled() -> bool {
         || crate::overlay::shown()
 }
 
+static STREAM_SAMPLE: OnceLock<fn(u64)> = OnceLock::new();
+pub(crate) static ADAPTIVE_CLAIMS: AtomicU64 = AtomicU64::new(0);
+
+/// Associate storage counters with the same QPC timestamp as the GPU sample.
+pub fn on_stream_sample(report: fn(u64)) {
+    let _ = STREAM_SAMPLE.set(report);
+}
+
+// Report from the game process. DXGI's CurrentUsage in the launcher covers
+// the launcher alone. Reuse the last device reading, never query it here.
+#[cfg(windows)]
+fn benchmark_sample(busy: f64, frames: u32) {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    if !*ENABLED.get_or_init(|| larp_core::switch::on("LARP_LOG_BENCHMARK")) {
+        return;
+    }
+    let Some(qpc_ns) = hitch_history::qpc_ns() else { return };
+    let memory = hitch_history::memory();
+    if let Some(report) = STREAM_SAMPLE.get() {
+        report(qpc_ns);
+    }
+    let [budget, used, shared] = CARD_MEMORY.each_ref().map(|v| v.load(Ordering::Relaxed));
+    let pool = crate::mips::read_pool_stats();
+    tracing::info!(
+        qpc_ns, frames, queue_busy_pct = busy.is_finite().then_some(busy),
+        adaptive_claims = ADAPTIVE_CLAIMS.load(Ordering::Relaxed),
+        read_limit_mb = pool.limit_mb, rejected = pool.limit_rejections,
+        pool_hits = pool.hits, pool_misses = pool.misses,
+        pool_hits_bytes = pool.hits_bytes, pool_misses_bytes = pool.misses_bytes,
+        adaptive_samples = pool.adaptive_samples, adaptive_retired_bytes = pool.adaptive_retired_bytes,
+        adaptive_retired_blocks = pool.adaptive_retired_blocks,
+        page_faults = memory.as_ref().map(|m| m.PageFaultCount),
+        commit_bytes = memory.as_ref().map(|m| m.PagefileUsage as u64),
+        working_set_bytes = memory.as_ref().map(|m| m.WorkingSetSize as u64),
+        vram_bytes = (budget > 0).then_some(used), budget_bytes = (budget > 0).then_some(budget),
+        shared_bytes = (budget > 0).then_some(shared), "benchmark: runtime sample"
+    );
+}
+
 /// For the frame-rate line: [`CARD_CLOCK_US`] per frame, `ms` being the
 /// frame's time. Returns the card's busy share by this count, in percent.
 fn card_clock_line(frames: f64, ms: f64) -> f64 {
@@ -3563,6 +3603,12 @@ pub(crate) fn inline_card_barriers() -> u64 {
 pub(crate) fn note_hitch_us(slot: usize, us: u64) {
     if us > 0 {
         HITCH_US[slot].fetch_add(us, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn trace_translation(inline_us: u64, sleep_us: u64, claims: u64) {
+    if let Some(detail) = hitch_detail::enabled() {
+        detail.translation(inline_us, sleep_us, claims);
     }
 }
 
@@ -17331,6 +17377,9 @@ impl Host {
         let waiting = (detail.is_some() && submitted.is_none()).then(std::time::Instant::now);
         let mut submitted = submitted.unwrap_or_else(|| SubmissionGuard::lock(&self.submitted));
         let locked = std::time::Instant::now();
+        if let Some(t) = detail {
+            t.admitted(locked);
+        }
         if let (Some(t), Some(begin)) = (detail, waiting) {
             t.locked(locked - begin);
         }
@@ -22438,6 +22487,7 @@ struct Meter {
     /// presents since the last logged line, in microseconds
     /// ([`Meter::intervals_line`]).
     presented: Option<std::time::Instant>,
+    hitch_history: Option<Box<hitch_history::History>>,
     intervals: Vec<u32>,
     gate: crate::frame::GateStats,
     adaptive_wait_us: u64,
@@ -22468,6 +22518,7 @@ impl Meter {
             card_barriers: inline_card_barriers(),
             logged: now,
             presented: None,
+            hitch_history: hitch_detail::enabled().map(|_| Box::default()),
             intervals: Vec::new(),
             gate: Default::default(),
             adaptive_wait_us: 0,
@@ -22548,7 +22599,11 @@ impl Meter {
                 present_us: h_us[HITCH_PRESENT],
                 paced_us,
             });
-            if thresh > 0 && u64::from(dt_us) >= thresh && !crate::pipeline::startup_active() {
+            let hit = thresh > 0 && u64::from(dt_us) >= thresh && !crate::pipeline::startup_active();
+            if let (Some(history), Some(sample)) = (&mut self.hitch_history, &detail) {
+                history.record(now, dt_us, &h_us, sample, hit);
+            }
+            if hit {
                 let (recovers, wait_us) = FRAME_BATCH_STATS.get().map_or((0, 0), |take| take());
                 // Samples overlap across workers and nested waits. They
                 // cannot be summed or subtracted from wall-clock time.
@@ -22779,6 +22834,8 @@ impl Meter {
         #[cfg(feature = "diagnostics")]
         crate::nullviews::line(frames);
         let gpu_percent = card_clock_line(frames, ms);
+        #[cfg(windows)]
+        benchmark_sample(gpu_percent, interval_frames);
         evidence_sample(interval_frames, interval_draws, dropped_count, indirect_count, gpu_percent);
         crate::overlay::perf::second(gpu_percent, copy_mb);
         crate::hostmem::second();
