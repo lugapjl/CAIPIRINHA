@@ -1,6 +1,6 @@
 # VIdra
 
-VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements.
+VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
 
 VIdra is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
 
@@ -337,7 +337,7 @@ Details are in the [guide](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/
 
 ## Project and license
 
-VIdra is an open-source continuation of the original VODKA project by skuza. It uses VODKA Continued as its runtime and game-integration base and adds launcher branding, overlay styling, benchmark diagnostics and experimental runtime work. VIdra is not an official VODKA release, and the original project does not support this customization.
+VIdra is an open-source continuation of the original VODKA project by skuza. Its technical lineage is VODKA → VODKA Continued → LARP, with VIdra adding launcher branding, overlay styling, benchmark diagnostics and experimental runtime work on top of that base. VIdra is not an official VODKA release, and the original project does not support this customization. LARP and VODKA Continued retain their own upstream authorship and license notices.
 
 The licence is **GPL-3.0-or-later**, as for the original. See [LICENSE](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/branch/main/LICENSE). The licence texts of bundled libraries are in the `licenses` folder of the package.
 
