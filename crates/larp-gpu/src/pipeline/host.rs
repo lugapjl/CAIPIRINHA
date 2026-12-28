@@ -654,6 +654,8 @@ pub(crate) fn table_srv_range_flags(
 /// What a bind of a stage reads of its program alone, laid out once when
 /// the host pipeline is made (`crate::draw`'s `bind` and `table_lists`).
 pub(crate) struct Plan {
+    /// Ordered, preclassified user-data words for this final translation.
+    pub(crate) user_words: Box<[(larp_shader::emit::UserData, UserWordKind)]>,
     /// Immutable for the selected translation, including any lean retry.
     pub(crate) inline: Option<Box<InlinePlan>>,
     /// Retain the requirement even if a malformed stage fails to decode.
@@ -678,6 +680,27 @@ pub(crate) struct Plan {
     /// The tables whose user-data dword the stage reads or whose entries it
     /// names, by root parameter in order.
     pub(crate) tables: Vec<TablePlan>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UserWordKind {
+    Shifts,
+    Bias,
+    Host(u32),
+    Root,
+    Inline,
+}
+
+fn classify_user_word(u: &larp_shader::emit::UserData, inline: bool) -> UserWordKind {
+    use larp_shader::RootType;
+    match u.root {
+        RootType::Other(larp_shader::emit::USER_PROMOTED_SRV_SHIFTS) => UserWordKind::Shifts,
+        RootType::Other(larp_shader::emit::USER_VIEW_BIAS) => UserWordKind::Bias,
+        RootType::Other(_) if inline && (super::inline_cs::tagged(u.root)
+            || super::inline_v2::tagged(u.root)) => UserWordKind::Inline,
+        RootType::Other(kind) => UserWordKind::Host(kind),
+        _ => UserWordKind::Root,
+    }
 }
 
 /// One table of a [`Plan`].
@@ -876,6 +899,7 @@ impl Plan {
             })
             .collect();
         Plan {
+            user_words: host.user_data.iter().map(|u| (*u, classify_user_word(u, inline.is_some()))).collect(),
             inline,
             needs_inline_v2,
             promoted_slots: OnceLock::new(),
@@ -3163,6 +3187,28 @@ pub(super) mod tests {
             assert_eq!(plan.stage(0, &s).fits_cache, count <= crate::draw::PROMOTED_STAGE_MAX_ARGS);
             assert_eq!(plan.stage(0, &s), plan.stage(2, &s));
         }
+    }
+
+    #[test]
+    fn user_word_classification_keeps_inline_and_regular_roots_distinct() {
+        use larp_shader::{emit::UserData, RootType};
+        let mut u = UserData { index: 0, slot: 1, dword: 2, root: RootType::Table };
+        assert_eq!(classify_user_word(&u, true), UserWordKind::Root);
+        u.root = RootType::Other(larp_shader::emit::USER_PROMOTED_SRV_SHIFTS);
+        assert_eq!(classify_user_word(&u, true), UserWordKind::Shifts);
+        u.root = RootType::Other(larp_shader::emit::USER_VIEW_BIAS);
+        assert_eq!(classify_user_word(&u, true), UserWordKind::Bias);
+        u.root = RootType::Other(super::super::inline_v2::SRV);
+        assert_eq!(classify_user_word(&u, true), UserWordKind::Inline);
+        assert_eq!(classify_user_word(&u, false), UserWordKind::Host(super::super::inline_v2::SRV));
+        let mut s = binding_stage(false);
+        let shader = Arc::get_mut(&mut s.shader).unwrap();
+        let t = shader.translated.get_mut().unwrap().as_mut().unwrap();
+        let a = UserData { index: 3, slot: 2, dword: 4, root: RootType::Table };
+        let b = UserData { index: 3, slot: 5, dword: 9, root: RootType::Other(larp_shader::emit::USER_VIEW_BIAS) };
+        t.host.user_data = vec![a, b, a];
+        let plan = Plan::of(t);
+        assert_eq!(&*plan.user_words, &[(a, UserWordKind::Root), (b, UserWordKind::Bias), (a, UserWordKind::Root)]);
     }
 
     #[test]

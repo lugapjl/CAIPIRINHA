@@ -18,11 +18,15 @@ static THIN_WAIT_US: AtomicU64 = AtomicU64::new(0);
 static INLINE_US: AtomicU64 = AtomicU64::new(0);
 static SLEEP_US: AtomicU64 = AtomicU64::new(0);
 static DEPENDENCY_US: AtomicU64 = AtomicU64::new(0);
+static EARLY_TAIL_OPPORTUNITIES: AtomicU64 = AtomicU64::new(0);
+static EARLY_TAIL_GRANTS: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn translation(inline: u64, sleep: u64, dependency: u64) {
+pub(crate) fn translation(inline: u64, sleep: u64, dependency: u64, opportunities: u64, grants: u64) {
     INLINE_US.fetch_add(inline, Relaxed);
     SLEEP_US.fetch_add(sleep, Relaxed);
     DEPENDENCY_US.fetch_add(dependency, Relaxed);
+    EARLY_TAIL_OPPORTUNITIES.fetch_add(opportunities, Relaxed);
+    EARLY_TAIL_GRANTS.fetch_add(grants, Relaxed);
 }
 
 pub(crate) fn log_translation(qpc_ns: u64) {
@@ -30,6 +34,8 @@ pub(crate) fn log_translation(qpc_ns: u64) {
         qpc_ns, thin_inline_us = INLINE_US.load(Relaxed),
         thin_sleep_us = SLEEP_US.load(Relaxed),
         thin_dependency_us = DEPENDENCY_US.load(Relaxed),
+        early_tail_opportunities = EARLY_TAIL_OPPORTUNITIES.load(Relaxed),
+        early_tail_grants = EARLY_TAIL_GRANTS.load(Relaxed),
         "benchmark: translation sample"
     );
 }

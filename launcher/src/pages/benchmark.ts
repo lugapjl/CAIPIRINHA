@@ -225,6 +225,9 @@ function exclusion(run: BenchmarkRun): string | undefined {
   if (r?.smallBatchEnabled !== (run.settings.thin_small_batch === '1') ||
       r.criticalLimitMb !== Number(run.settings.critical_pool_mb)) return 'Runtime settings could not be confirmed.'
   const s = run.settings
+  if (s.render_workers != null && (!r.recordingEffective || (s.render_workers !== '0' && Number(s.render_workers) !== r.recordingEffective))) return 'Runtime settings could not be confirmed.'
+  if (s.early_tail != null && r.earlyTail !== (s.early_tail.trim() === '1')) return 'Runtime settings could not be confirmed.'
+  if (s.descriptor_group_read != null && r.descriptorGroupRead !== (s.descriptor_group_read === '1')) return 'Runtime settings could not be confirmed.'
   if (s.translators != null && (
     !r.translatorsStarted || r.translatorsStarted !== r.translatorTarget ||
     (s.translators !== '0' && r.translatorsStarted !== Number(s.translators)) ||
@@ -458,6 +461,9 @@ function renderDetail(run: BenchmarkRun): string {
   const resourceFacts: [string, string | null][] = resources ? [
     ['Telemetry samples', number(resources.samples)],
     ['System CPU average / peak', [percent(resources.systemCpuAvgPct), percent(resources.systemCpuPeakPct)].filter(Boolean).join(' / ') || null],
+    ['System CPU during capture', percent(resources.captureSystemCpuPct)],
+    ['Benchmark CPU during capture (100% = one core)', percent(resources.captureGameCpuPct)],
+    ['Minimum available RAM during capture', bytes(resources.captureRamMinBytes)],
     ['Benchmark CPU average / peak (100% = one core)', [percent(resources.gameCpuAvgPct), percent(resources.gameCpuPeakPct)].filter(Boolean).join(' / ') || null],
     ['System RAM peak / total', [bytes(resources.systemRamPeakBytes), bytes(resources.systemRamTotalBytes)].filter(Boolean).join(' / ') || null],
     ['Peak committed memory (process tree)', bytes(resources.processTreeRamPeakBytes)],
@@ -467,6 +473,14 @@ function renderDetail(run: BenchmarkRun): string {
     ['Estimated GPU queue activity', percent(resources.queueBusyAvgPct)],
     ['Small command batches', resources.smallBatchEnabled == null ? null : t(resources.smallBatchEnabled ? 'On' : 'Off')],
     ['Command translation threads', count(resources.translatorsStarted)],
+    ['Rendering threads', count(resources.recordingEffective)],
+    ['Transient table cache mode', resources.transientTableMode ?? null],
+    ['Grouped descriptor reads', resources.descriptorGroupRead == null ? null : t(resources.descriptorGroupRead ? 'On' : 'Off')],
+    ['Descriptor slots / eligible for grouping', [count(resources.descriptorTableSlots), count(resources.descriptorEligibleSlots)].filter(Boolean).join(' / ') || null],
+    ['Groups / slots retried', [count(resources.descriptorRetriedGroups), count(resources.descriptorRetriedSlots)].filter(Boolean).join(' / ') || null],
+    ['Grouped checks before retry', count(resources.descriptorStripeChecks)],
+    ['Early priority opportunities', count(resources.earlyTailOpportunities)],
+    ['Early priority grants', count(resources.earlyTailGrants)],
     ['Short tasks claimed early', count(resources.adaptiveClaims)],
     ['Long lists started early', count(resources.longListPicks)],
     ['Descriptor slots skipped', count(resources.tableSlotsSkipped)],

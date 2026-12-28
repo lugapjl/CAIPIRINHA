@@ -606,12 +606,13 @@ struct Scheduling {
     land_protect: bool,
     topology_v2: bool,
     zlib_reclaim: bool,
+    zlib_partial_reclaim: bool,
     dstorage_reuse: bool,
 }
 
 impl Scheduling {
     fn ram_pressure_handler(&self) -> Option<fn(bool)> {
-        self.zlib_reclaim.then_some(|low| {
+        (self.zlib_reclaim || self.zlib_partial_reclaim).then_some(|low| {
             if let Some(scheduler) = SCHEDULER.get() {
                 scheduler.ram_pressure(low);
             }
@@ -628,6 +629,7 @@ impl Scheduling {
             land_protect: !larp_core::switch::is_off(get("LARP_DSTORAGE_LAND_PROTECT").as_deref()),
             topology_v2: larp_core::switch::is_on(get("LARP_DSTORAGE_TOPOLOGY_V2").as_deref()),
             zlib_reclaim: larp_core::switch::is_on(get("LARP_DSTORAGE_ZLIB_RECLAIM").as_deref()),
+            zlib_partial_reclaim: larp_core::switch::is_on(get("LARP_DSTORAGE_ZLIB_PARTIAL_RECLAIM").as_deref()),
             dstorage_reuse: larp_core::switch::is_on(get("LARP_DSTORAGE_REUSE").as_deref()),
         }
     }
@@ -900,6 +902,7 @@ fn scheduler() -> Option<&'static Scheduler> {
             land_protect = policy.land_protect,
             shield = policy.shield,
             dstorage_reuse = policy.dstorage_reuse,
+            zlib_partial_reclaim = policy.zlib_partial_reclaim && !policy.zlib_reclaim,
             "dstorage: workers"
         );
         benchmark::install();
@@ -924,6 +927,9 @@ impl Scheduler {
     // sample next second. Queue just one sweep per low-memory interval.
     fn ram_pressure(&self, low: bool) {
         if low == inflate_cache::under_pressure() {
+            if !low {
+                inflate_cache::healthy_sample();
+            }
             return;
         }
         if !low {
@@ -1102,7 +1108,11 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             lanes.reclaim_zlib = false;
             drop(lanes);
             if inflate_cache::under_pressure() {
-                inflate_cache::release_decoded();
+                if scheduling().zlib_partial_reclaim && !scheduling().zlib_reclaim {
+                    inflate_cache::release_partial();
+                } else {
+                    inflate_cache::release_decoded();
+                }
             }
             lanes = scheduler.lock();
             continue;
@@ -1128,11 +1138,11 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
                     if let Some(next) = lanes.start_for(burst, guard, &scheduler.work) {
                         next
                     } else {
-                        lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
+                        lanes = wait_for_storage_work(scheduler, lanes, burst);
                         continue;
                     }
                 } else {
-                    lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
+                    lanes = wait_for_storage_work(scheduler, lanes, burst);
                     continue;
                 }
             }
@@ -1211,6 +1221,24 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     }
 }
 
+// A bounded wait ensures a deferred helper rechecks both request age and the
+// translation signal even if no further storage event arrives.
+fn wait_for_storage_work<'a>(scheduler: &Scheduler, lanes: MutexGuard<'a, Lanes>, burst: bool) -> MutexGuard<'a, Lanes> {
+    wait_for_storage_work_with(scheduler, lanes, burst, larp_gpu::list::dstorage_yield_enabled())
+}
+
+fn wait_for_storage_work_with<'a>(scheduler: &Scheduler, lanes: MutexGuard<'a, Lanes>, burst: bool, enabled: bool) -> MutexGuard<'a, Lanes> {
+    if burst && enabled && lanes.reads_waiting() && lanes.burst_needed() {
+        scheduler.work.wait_timeout(lanes, Duration::from_millis(2)).unwrap_or_else(|e| e.into_inner()).0
+    } else {
+        scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+fn storage_helper_eligible(class: usize, age: Duration, translation_waiting: bool) -> bool {
+    !translation_waiting || class >= 2 || age >= Duration::from_millis(8)
+}
+
 impl Lanes {
     /// Burst workers only admit work when queued reads build up past the burst
     /// threshold or a High/Realtime lane (`class >= 2`) is waiting while the
@@ -1275,6 +1303,14 @@ impl Lanes {
     /// until in-flight staging drains enough for the blocked winner (or
     /// `staged == 0` for oversized requests).
     fn start_read(&mut self, burst: bool, guard: bool) -> Option<Job> {
+        self.start_read_with_translation_wait(burst, guard, burst && larp_gpu::list::dstorage_translation_waiting())
+    }
+
+    fn start_read_with_translation_wait(&mut self, burst: bool, guard: bool, translation_waiting: bool) -> Option<Job> {
+        let translation_waiting = burst && translation_waiting;
+        let eligible = |lane: &Lane| lane.reads.front().is_some_and(|(_, _, submitted, _)| {
+            storage_helper_eligible(lane.class, submitted.at.elapsed(), translation_waiting)
+        });
         let clock = self.clock;
         let staged = self.staged;
         let staging = self.staging;
@@ -1293,6 +1329,7 @@ impl Lanes {
             .lanes
             .iter()
             .filter_map(|(&id, l)| {
+                if !eligible(l) { return None; }
                 let (seq, req, ..) = l.reads.front()?;
                 let order = (l.bypasses < MAX_HOL_BYPASS, key(l, *seq));
                 Some((order, id, staging_bytes(req)))
@@ -1317,6 +1354,7 @@ impl Lanes {
                 self.lanes
                     .iter()
                     .filter_map(|(&id, l)| {
+                        if !eligible(l) { return None; }
                         let (seq, req, ..) = l.reads.front()?;
                         fits(staging_bytes(req)).then_some((key(l, *seq), id))
                     })
@@ -1340,7 +1378,7 @@ impl Lanes {
             lane_now = admitted_time;
             // Count only actual starts, never failed probes or a priority change.
             for lane in self.lanes.values_mut() {
-                if let Some((seq, ..)) = lane.reads.front()
+                if eligible(lane) && let Some((seq, ..)) = lane.reads.front()
                     && key(lane, *seq) < admitted
                 {
                     if lane.class == admitted_class {
@@ -2778,6 +2816,54 @@ mod queue_tests {
             assert_eq!((started, burst), (primary - 1, 0));
             assert_eq!(burst_threshold(started, burst, threads, true), None);
         }
+    }
+
+    #[test]
+    fn translation_wait_defers_only_young_nonurgent_helper_fronts() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, 16));
+        lanes.lanes.insert(2, Lane::new(2, 16));
+        push_read(&mut lanes, 1, 8);
+        assert!(lanes.start_read_with_translation_wait(true, false, true).is_none());
+        assert_eq!(lanes.lanes[&1].reads.len(), 1);
+        push_read(&mut lanes, 2, 8);
+        let urgent = lanes.start_read_with_translation_wait(true, false, true).unwrap();
+        assert_eq!(urgent.lane, 2);
+        lanes.finish(&urgent, Ok(()));
+        // Clearing the signal allows the queued request without another submit.
+        let normal = lanes.start_read_with_translation_wait(true, false, false).unwrap();
+        assert_eq!(normal.lane, 1);
+        lanes.finish(&normal, Ok(()));
+        assert!(storage_helper_eligible(1, Duration::from_millis(8), true));
+        assert!(!storage_helper_eligible(1, Duration::from_millis(7), true));
+        assert!(storage_helper_eligible(2, Duration::ZERO, true));
+        assert!(storage_helper_eligible(1, Duration::ZERO, false));
+        push_read(&mut lanes, 1, 8);
+        // Primary readers keep progressing while a translation is blocked.
+        let primary = lanes.start_read_with_translation_wait(false, false, true).unwrap();
+        assert_eq!(primary.lane, 1);
+        // start_for normally accounts for a primary before finish.
+        lanes.busy_primaries += 1;
+        lanes.finish(&primary, Ok(()));
+        push_read(&mut lanes, 1, 8);
+        lanes.lanes.get_mut(&1).unwrap().reads.front_mut().unwrap().2.at = Instant::now() - Duration::from_millis(8);
+        let aged = lanes.start_read_with_translation_wait(true, false, true).unwrap();
+        assert_eq!(aged.lane, 1);
+        lanes.finish(&aged, Ok(()));
+    }
+
+    #[test]
+    fn deferred_helper_rechecks_without_new_notifications() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, 16));
+        for _ in 0..4 { push_read(&mut lanes, 1, 8); }
+        let scheduler = test_scheduler(lanes);
+        let guard = scheduler.lock();
+        assert!(guard.burst_needed());
+        // No notifier exists. A bounded wait must return and permit a fresh
+        // pressure/age check rather than sleeping indefinitely.
+        let guard = wait_for_storage_work_with(&scheduler, guard, true, true);
+        assert_eq!(guard.lanes[&1].reads.len(), 4);
     }
 
     #[test]

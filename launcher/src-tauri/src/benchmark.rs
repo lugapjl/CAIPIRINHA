@@ -198,6 +198,36 @@ struct ResourceSummary {
     system_cpu_peak_pct: Option<f64>,
     game_cpu_avg_pct: Option<f64>,
     game_cpu_peak_pct: Option<f64>,
+    #[serde(default)]
+    capture_system_cpu_pct: Option<f64>,
+    #[serde(default)]
+    capture_game_cpu_pct: Option<f64>,
+    #[serde(default)]
+    capture_ram_min_bytes: Option<u64>,
+    #[serde(default)]
+    recording_effective: Option<u64>,
+    #[serde(default)]
+    transient_table_mode: Option<String>,
+    #[serde(default)]
+    descriptor_group_read: Option<bool>,
+    #[serde(default)]
+    descriptor_table_slots: Option<u64>,
+    #[serde(default)]
+    descriptor_eligible_slots: Option<u64>,
+    #[serde(default)]
+    descriptor_group_sizes: Option<[u64; 8]>,
+    #[serde(default)]
+    descriptor_retried_groups: Option<u64>,
+    #[serde(default)]
+    descriptor_retried_slots: Option<u64>,
+    #[serde(default)]
+    descriptor_stripe_checks: Option<u64>,
+    #[serde(default)]
+    early_tail: Option<bool>,
+    #[serde(default)]
+    early_tail_opportunities: Option<u64>,
+    #[serde(default)]
+    early_tail_grants: Option<u64>,
     system_ram_peak_bytes: Option<u64>,
     system_ram_total_bytes: Option<u64>,
     process_tree_ram_peak_bytes: Option<u64>,
@@ -692,6 +722,17 @@ fn settings_for_run(
     // Play can request XeSS generation separately from the common multiplier.
     runner.env("LARP_XESS_FG", "0");
     let mut snapshot = Values::from([("profile".into(), config.launch.console.clone())]);
+    snapshot.insert("render_workers".into(), config.launch.subrender_workers.to_string());
+    let early_tail = env_value(play, "LARP_THIN_EARLY_TAIL")
+        .map(str::to_owned)
+        .or_else(|| std::env::var("LARP_THIN_EARLY_TAIL").ok())
+        .unwrap_or_else(|| "0".into());
+    let early_tail_on = matches!(early_tail.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on");
+    snapshot.insert("early_tail".into(), if early_tail_on { "1" } else { "0" }.into());
+    let group_read = env_value(play, "LARP_DESCRIPTOR_GROUP_READ")
+        .map(str::to_owned).or_else(|| std::env::var("LARP_DESCRIPTOR_GROUP_READ").ok())
+        .is_some_and(|v| v == "1");
+    snapshot.insert("descriptor_group_read".into(), if group_read { "1" } else { "0" }.into());
     snapshot.insert(
         "vsync".into(),
         if config.launch.vsync { "on" } else { "off" }.into(),

@@ -82,6 +82,22 @@ pub(super) struct RuntimeSample {
     thin_inline_us: Option<u64>,
     thin_sleep_us: Option<u64>,
     thin_dependency_us: Option<u64>,
+    #[serde(default)]
+    early_tail_opportunities: Option<u64>,
+    #[serde(default)]
+    early_tail_grants: Option<u64>,
+    #[serde(default)]
+    descriptor_table_slots: Option<u64>,
+    #[serde(default)]
+    descriptor_eligible_slots: Option<u64>,
+    #[serde(default)]
+    descriptor_group_sizes: Option<[u64; 8]>,
+    #[serde(default)]
+    descriptor_retried_groups: Option<u64>,
+    #[serde(default)]
+    descriptor_retried_slots: Option<u64>,
+    #[serde(default)]
+    descriptor_stripe_checks: Option<u64>,
     adaptive_samples: Option<u64>,
     adaptive_retired_bytes: Option<u64>,
     adaptive_retired_blocks: Option<u64>,
@@ -164,8 +180,36 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
         .zip(run["capture_end_qpc_ns"].as_u64());
     let in_flight = |qpc: u64| window.is_some_and(|(start, end)| (start..=end).contains(&qpc));
     let summary = &mut out.summary;
+    let mut system = (0.0, 0u64);
+    let mut game = (0.0, 0u64);
+    for pair in out.samples.windows(2) {
+        let (Some(a), Some(b)) = (pair[0].qpc_ns, pair[1].qpc_ns) else { continue };
+        if !in_flight(a) || !in_flight(b) { continue; }
+        let Some(dt) = b.checked_sub(a).filter(|dt| *dt > 0) else { continue };
+        for (acc, previous, current) in [
+            (&mut system, pair[0].system_cpu_pct, pair[1].system_cpu_pct),
+            (&mut game, pair[0].game_cpu_pct, pair[1].game_cpu_pct),
+        ] {
+            if previous.is_some_and(f64::is_finite) && let Some(value) = current.filter(|v| v.is_finite()) {
+                acc.0 += value * dt as f64;
+                acc.1 = acc.1.saturating_add(dt);
+            }
+        }
+    }
+    summary.capture_system_cpu_pct = (system.1 > 0).then(|| system.0 / system.1 as f64);
+    summary.capture_game_cpu_pct = (game.1 > 0).then(|| game.0 / game.1 as f64);
+    summary.capture_ram_min_bytes = out.samples.iter().filter(|s| s.qpc_ns.is_some_and(in_flight))
+        .filter_map(|s| s.system_ram_total_bytes?.checked_sub(s.system_ram_used_bytes?)).min();
     lines(&root.join("victory.log"), |line| {
-        if line.contains("hitch reporting (LARP_HITCH_MS")
+        if line.contains("benchmark: recording threads effective") {
+            summary.recording_effective = field(line, "recording_effective");
+        } else if line.contains("descriptor group reads (LARP_DESCRIPTOR_GROUP_READ)") {
+            summary.descriptor_group_read = field(line, "active");
+        } else if line.contains("benchmark: transient table cache mode") {
+            summary.transient_table_mode = field::<String>(line, "transient_table_mode")
+                .map(|mode| mode.trim_matches('"').to_owned())
+                .filter(|mode| matches!(mode.as_str(), "off" | "probe" | "reuse"));
+        } else if line.contains("hitch reporting (LARP_HITCH_MS")
             && field(line, "submission_detail") == Some(true)
         {
             if window.is_some() {
@@ -217,6 +261,18 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
                 reused_bytes: field(line, "reused_bytes"),
                 exact_matches: field(line, "exact_matches"),
             });
+        } else if line.contains("benchmark: descriptor group sample") {
+            if let Some(sample) = out.runtime.last_mut()
+                && field(line, "qpc_ns") == Some(sample.qpc_ns)
+            {
+                sample.descriptor_table_slots = field(line, "table_slots");
+                sample.descriptor_eligible_slots = field(line, "eligible_slots");
+                sample.descriptor_group_sizes = (1..=8).map(|n| field(line, &format!("groups_{n}")))
+                    .collect::<Option<Vec<u64>>>().and_then(|v| v.try_into().ok());
+                sample.descriptor_retried_groups = field(line, "retried_groups");
+                sample.descriptor_retried_slots = field(line, "retried_slots");
+                sample.descriptor_stripe_checks = field(line, "stripe_checks");
+            }
         } else if line.contains("benchmark: translation sample") {
             if let Some(sample) = out.runtime.last_mut()
                 && field(line, "qpc_ns") == Some(sample.qpc_ns)
@@ -224,6 +280,8 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
                 sample.thin_inline_us = field(line, "thin_inline_us");
                 sample.thin_sleep_us = field(line, "thin_sleep_us");
                 sample.thin_dependency_us = field(line, "thin_dependency_us");
+                sample.early_tail_opportunities = field(line, "early_tail_opportunities");
+                sample.early_tail_grants = field(line, "early_tail_grants");
             }
         } else if line.contains("benchmark: runtime sample") {
             let Some(qpc_ns) = field(line, "qpc_ns").filter(|t| in_flight(*t)) else {
@@ -245,6 +303,14 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
                 thin_inline_us: None,
                 thin_sleep_us: None,
                 thin_dependency_us: None,
+                early_tail_opportunities: None,
+                early_tail_grants: None,
+                descriptor_table_slots: None,
+                descriptor_eligible_slots: None,
+                descriptor_group_sizes: None,
+                descriptor_retried_groups: None,
+                descriptor_retried_slots: None,
+                descriptor_stripe_checks: None,
                 qpc_ns,
                 queue_busy_pct: field::<f64>(line, "queue_busy_pct")
                     .filter(|p| (0.0..=100.0).contains(p)),
@@ -271,6 +337,7 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
             summary.small_batch_enabled = field(line, "small_batch");
             summary.translator_target = field(line, "threads");
             summary.translators_started = field(line, "threads_started");
+            summary.early_tail = field(line, "early_tail");
             summary.adaptive_steal = field(line, "adaptive_steal");
             summary.long_first = field(line, "long_first");
             summary.table_mask = field(line, "table_mask");
@@ -321,6 +388,20 @@ pub(super) fn collect(dir: &Path, out: &mut ResourceReport) {
     summary.pool_hits_bytes = delta(&out.runtime, |r| r.pool_hits_bytes);
     summary.pool_misses_bytes = delta(&out.runtime, |r| r.pool_misses_bytes);
     summary.adaptive_claims = delta(&out.runtime, |r| r.adaptive_claims);
+    summary.early_tail_opportunities = delta(&out.runtime, |r| r.early_tail_opportunities);
+    summary.early_tail_grants = delta(&out.runtime, |r| r.early_tail_grants);
+    summary.descriptor_table_slots = delta(&out.runtime, |r| r.descriptor_table_slots);
+    summary.descriptor_eligible_slots = delta(&out.runtime, |r| r.descriptor_eligible_slots);
+    summary.descriptor_retried_groups = delta(&out.runtime, |r| r.descriptor_retried_groups);
+    summary.descriptor_retried_slots = delta(&out.runtime, |r| r.descriptor_retried_slots);
+    summary.descriptor_stripe_checks = delta(&out.runtime, |r| r.descriptor_stripe_checks);
+    summary.descriptor_group_sizes = out.runtime.first().and_then(|r| r.descriptor_group_sizes)
+        .zip(out.runtime.last().and_then(|r| r.descriptor_group_sizes))
+        .and_then(|(a, b)| {
+            let mut counts = [0; 8];
+            for i in 0..8 { counts[i] = b[i].checked_sub(a[i])?; }
+            Some(counts)
+        });
     summary.long_list_picks = delta(&out.runtime, |r| r.long_list_picks);
     summary.table_slots_skipped = delta(&out.runtime, |r| r.table_slots_skipped);
     summary.queue_wait_us = delta(&out.runtime, |r| r.queue_wait_us);
@@ -400,6 +481,24 @@ fn exclusion(meta: &Metadata) -> Option<&'static str> {
         .get("translators")
         .and_then(|v| v.parse::<u64>().ok());
     let requested = |key: &str| meta.settings.get(key).map(|v| v == "1");
+    if let Some(group) = meta.settings.get("descriptor_group_read") {
+        if s.descriptor_group_read != Some(group == "1") {
+            return Some("Leitura agrupada de descritores sem confirmação");
+        }
+    }
+    if let Some(early) = meta.settings.get("early_tail") {
+        if s.early_tail != Some(early.trim() == "1") {
+            return Some("Prioridade antecipada sem confirmação");
+        }
+    }
+    if let Some(render) = meta.settings.get("render_workers") {
+        let requested = render.parse::<u64>().ok();
+        if s.recording_effective.is_none() || requested.is_none()
+            || (requested != Some(0) && requested != s.recording_effective)
+        {
+            return Some("Threads de renderização sem confirmação");
+        }
+    }
     if s.small_batch_enabled != Some(expected_cpu)
         || s.critical_limit_mb != expected_ram
         || expected_ram.is_none()
@@ -579,6 +678,15 @@ pub(super) fn write_report(dir: &Path, meta: &Metadata, frames: &[FrameContext])
             show(s.limited_samples),
             show(s.limit_rejections)
         );
+        let _ = writeln!(doc, "- Threads de renderização pedidas / efetivas — {} / {}\n- Prioridade antecipada pedida / efetiva — {} / {}\n- Oportunidades / concessões — {} / {}\n- CPU do sistema no percurso — {}\n- CPU do benchmark no percurso (100% = um núcleo) — {}\n- RAM mínima disponível no percurso (bytes) — {}\n", setting("render_workers"), show(s.recording_effective), setting("early_tail"), switch(s.early_tail), show(s.early_tail_opportunities), show(s.early_tail_grants), s.capture_system_cpu_pct.map_or_else(|| "—".into(), |v| format!("{v:.1}%")), s.capture_game_cpu_pct.map_or_else(|| "—".into(), |v| format!("{v:.1}%")), show(s.capture_ram_min_bytes));
+        let _ = writeln!(doc, "- Cache de tabelas transitórias efetivo — {}\n", s.transient_table_mode.as_deref().unwrap_or("—"));
+        let _ = writeln!(doc, "- Leitura agrupada pedida / efetiva — {} / {}\n", setting("descriptor_group_read"), switch(s.descriptor_group_read));
+        let sizes = s.descriptor_group_sizes.map_or_else(|| "—".to_owned(), |v|
+            v.iter().enumerate().map(|(i, n)| format!("{}:{}", i + 1, n)).collect::<Vec<_>>().join(", "));
+        let _ = writeln!(doc, "- Descritores / elegíveis em grupos — {} / {}\n- Grupos por tamanho — {}\n- Grupos / descritores relidos — {} / {}\n- Verificações dos grupos antes da releitura — {}\n",
+            show(s.descriptor_table_slots), show(s.descriptor_eligible_slots), sizes,
+            show(s.descriptor_retried_groups), show(s.descriptor_retried_slots), show(s.descriptor_stripe_checks));
+        doc.push_str("A elegibilidade descreve sequências contíguas hipotéticas de até 8 entradas, inclusive quando o experimento está desligado. As verificações contam somente a primeira leitura dos grupos, sem as releituras protegidas. Os totais usam deltas entre amostras e podem variar ligeiramente entre contadores concorrentes.\n\n");
         let _ = writeln!(
             doc,
             "- Antecipação de listas longas (pedido 0/1) — {}\n- Estado no runtime — {}\n- Listas longas antecipadas durante a captura — {}\n",
@@ -664,16 +772,21 @@ mod tests {
         )
         .unwrap();
         fs::write(root.join("victory.log"), concat!(
+            "benchmark: recording threads effective recording_effective=6\n",
+            "benchmark: transient table cache mode transient_table_mode=\"reuse\"\n",
+            "descriptor group reads (LARP_DESCRIPTOR_GROUP_READ) active=true\n",
             "deferred lists: list calls threads=6 threads_started=6 small_batch=false adaptive_steal=true long_first=true table_mask=false\n",
             "mips: read pool configuration read_pool_enabled=true read_critical_limit_mb=128 read_pool_adaptive=false\n",
             "dstorage: workers dstorage_reuse=false\n",
             "benchmark: runtime sample qpc_ns=99 adaptive_claims=1 page_faults=1\n",
             "benchmark: runtime sample qpc_ns=100 adaptive_claims=10 long_list_picks=7 page_faults=90 pool_hits=40 queue_scheduler=false queue_combined=8 queue_wait_us=100\n",
             "benchmark: translation sample qpc_ns=100 thin_inline_us=10 thin_sleep_us=30 thin_dependency_us=5\n",
+            "benchmark: descriptor group sample qpc_ns=100 table_slots=100 eligible_slots=50 groups_1=10 groups_2=5 groups_3=1 groups_4=2 groups_5=3 groups_6=4 groups_7=5 groups_8=6 retried_groups=2 retried_slots=4 stripe_checks=80\n",
             "benchmark: streaming sample qpc_ns=100 read_bytes=850 failed=0\n",
             "hitch: frame context qpc_ns=150 hitch=true dt_us=92000 faults=17\n",
             "benchmark: runtime sample qpc_ns=200 frames=25 adaptive_claims=16 long_list_picks=29 page_faults=110 pool_hits=60 queue_scheduler=false thin_short_wait=true queue_combined=8 queue_wait_us=125\n",
             "benchmark: translation sample qpc_ns=200 thin_inline_us=50 thin_sleep_us=60 thin_dependency_us=15\n",
+            "benchmark: descriptor group sample qpc_ns=200 table_slots=130 eligible_slots=70 groups_1=12 groups_2=7 groups_3=2 groups_4=2 groups_5=3 groups_6=4 groups_7=5 groups_8=8 retried_groups=5 retried_slots=10 stripe_checks=98\n",
             "benchmark: streaming sample qpc_ns=200 read_bytes=1024 failed=0\n",
             "benchmark: streaming sample qpc_ns=201 read_bytes=2048 failed=2\n",
             "hitch: frame context qpc_ns=201 hitch=true dt_us=220000\n",
@@ -686,8 +799,28 @@ mod tests {
             streaming: vec![],
             frame_context: vec![],
         };
+        let sample = |qpc, cpu, game, used| ResourceSample {
+            elapsed_ms: 0, qpc_ns: Some(qpc), system_cpu_pct: cpu, game_cpu_pct: game,
+            system_ram_used_bytes: Some(used), system_ram_total_bytes: Some(1000),
+            process_tree_peak_ram_bytes: None, vram_used_bytes: None, vram_budget_bytes: None,
+            shared_gpu_used_bytes: None, shared_gpu_budget_bytes: None,
+            process_read_bytes: None, process_write_bytes: None,
+        };
+        report.samples = vec![sample(99, Some(10.0), Some(100.0), 10), sample(100, Some(50.0), Some(500.0), 200), sample(125, Some(80.0), Some(800.0), 400), sample(200, Some(100.0), Some(1200.0), 700), sample(201, Some(10.0), Some(100.0), 999)];
         collect(dir.path(), &mut report);
         let summary = report.summary;
+        assert_eq!(summary.descriptor_table_slots, Some(30));
+        assert_eq!(summary.descriptor_eligible_slots, Some(20));
+        assert_eq!(summary.descriptor_group_sizes, Some([2, 2, 1, 0, 0, 0, 0, 2]));
+        assert_eq!(summary.descriptor_retried_groups, Some(3));
+        assert_eq!(summary.descriptor_retried_slots, Some(6));
+        assert_eq!(summary.descriptor_stripe_checks, Some(18));
+        assert_eq!(summary.recording_effective, Some(6));
+        assert_eq!(summary.transient_table_mode.as_deref(), Some("reuse"));
+        assert_eq!(summary.descriptor_group_read, Some(true));
+        assert_eq!(summary.capture_system_cpu_pct, Some(95.0));
+        assert_eq!(summary.capture_game_cpu_pct, Some(1100.0));
+        assert_eq!(summary.capture_ram_min_bytes, Some(300));
         assert_eq!(summary.thin_short_wait, Some(true));
         assert_eq!(summary.thin_inline_us, Some(40));
         assert_eq!(summary.thin_sleep_us, Some(30));

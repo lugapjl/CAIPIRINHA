@@ -2149,6 +2149,19 @@ fn table_batch<O>(
         out.fill_with(|| pack([0; 4]));
         return;
     }
+    if crate::queue::metrics::enabled() {
+        record_table_group_eligibility(table, entries, index_mask);
+    }
+    static GROUP_READ: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let grouped = *GROUP_READ.get_or_init(|| {
+        let active = std::env::var_os("LARP_DESCRIPTOR_GROUP_READ").is_some_and(|v| v == "1")
+            && stripe_shift() == COARSE_STRIPE_SHIFT && !single_pass_enabled();
+        tracing::info!(active, "descriptor group reads (LARP_DESCRIPTOR_GROUP_READ)");
+        active
+    });
+    if grouped {
+        return read_table_groups(table, entries, index_mask, out, read_words_4u64, pack);
+    }
     read_records_batch(
         entries,
         out,
@@ -2156,6 +2169,109 @@ fn table_batch<O>(
         read_words_4u64,
         pack,
     );
+}
+
+// Totals are committed once per table rather than on every descriptor.
+// The histogram includes singletons and is computed for the control as well
+// as the grouped reader so the same workload can be compared.
+static GROUP_READ_STATS: [std::sync::atomic::AtomicU64; 13] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 13];
+
+fn group_end(table: u64, entries: &[u32], mask: u32, first: usize) -> (u64, usize) {
+    let address = |i: usize| table.checked_add(u64::from(entries[i] & mask) * 32).unwrap_or(0);
+    let start = address(first);
+    let mut end = first + 1;
+    if start != 0 && start <= u64::MAX - 31 && start & 31 == 0 {
+        while end < entries.len() {
+            let next = address(end);
+            if start.checked_add((end - first) as u64 * 32) != Some(next)
+                || next >> 8 != start >> 8 || next > u64::MAX - 31 { break; }
+            end += 1;
+        }
+    }
+    (start, end)
+}
+
+fn record_table_group_eligibility(table: u64, entries: &[u32], mask: u32) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut local = [0u64; 10]; // total, eligible slots, and group lengths 1 through 8
+    for chunk in entries.chunks(32) {
+        local[0] += chunk.len() as u64;
+        let mut first = 0;
+        while first < chunk.len() {
+            let (start, end) = group_end(table, chunk, mask, first);
+            if start != 0 && start <= u64::MAX - 31 {
+                let n = end - first;
+                local[1] += if n > 1 { n as u64 } else { 0 };
+                local[1 + n] += 1;
+            }
+            first = end;
+        }
+    }
+    for (counter, count) in GROUP_READ_STATS.iter().zip(local) {
+        if count != 0 { counter.fetch_add(count, Relaxed); }
+    }
+}
+
+pub(crate) fn log_group_read_sample(qpc_ns: u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let get = |i: usize| GROUP_READ_STATS[i].load(Relaxed);
+    tracing::info!(qpc_ns, table_slots = get(0), eligible_slots = get(1),
+        groups_1 = get(2), groups_2 = get(3), groups_3 = get(4), groups_4 = get(5),
+        groups_5 = get(6), groups_6 = get(7), groups_7 = get(8), groups_8 = get(9),
+        retried_groups = get(10), retried_slots = get(11), stripe_checks = get(12),
+        "benchmark: descriptor group sample");
+}
+
+/// Read consecutive slots sharing one real coarse stripe under a single
+/// sequence check. On interference, each slot takes the ordinary retry path.
+fn read_table_groups<O>(
+    table: u64, entries: &[u32], mask: u32, out: &mut [O],
+    mut read: impl FnMut(u64) -> [u64; 4], pack: impl Fn([u64; 4]) -> O,
+) {
+    use std::sync::atomic::Ordering;
+    assert_eq!(entries.len(), out.len());
+    let measure = crate::queue::metrics::enabled();
+    let (mut retried_groups, mut retried_slots, mut stripe_checks) = (0u64, 0u64, 0u64);
+    for (entries, out) in entries.chunks(32).zip(out.chunks_mut(32)) {
+        let address = |i: usize| table.checked_add(u64::from(entries[i] & mask) * 32).unwrap_or(0);
+        let mut first = 0;
+        while first < entries.len() {
+            let (start, end) = group_end(table, entries, mask, first);
+            if start == 0 || start > u64::MAX - 31 {
+                out[first] = pack([0; 4]);
+                first += 1;
+                continue;
+            }
+            let counter = stripe(start);
+            let before = counter.load(Ordering::Acquire);
+            if measure { stripe_checks += 1; }
+            if before & STRIPE_WRITERS == 0 {
+                for (i, slot) in out.iter_mut().enumerate().take(end).skip(first) {
+                    *slot = pack(read(address(i)));
+                }
+                std::sync::atomic::fence(Ordering::Acquire);
+                if measure { stripe_checks += 1; }
+            }
+            if before & STRIPE_WRITERS != 0 || counter.load(Ordering::Relaxed) != before {
+                if measure {
+                    retried_groups += 1;
+                    retried_slots += (end - first) as u64;
+                }
+                for (i, slot) in out.iter_mut().enumerate().take(end).skip(first) {
+                    *slot = pack(read_striped(address(i), || read(address(i))));
+                }
+            }
+            first = end;
+        }
+    }
+    if measure {
+        if retried_groups != 0 {
+            GROUP_READ_STATS[10].fetch_add(retried_groups, Ordering::Relaxed);
+            GROUP_READ_STATS[11].fetch_add(retried_slots, Ordering::Relaxed);
+        }
+        if stripe_checks != 0 { GROUP_READ_STATS[12].fetch_add(stripe_checks, Ordering::Relaxed); }
+    }
 }
 
 /// Nonzero handles must name live 32-byte view slots. Use zero for entries
@@ -2208,10 +2324,7 @@ fn read_records_batch<T, O>(
     use std::sync::atomic::{AtomicU64, Ordering};
     const CHUNK: usize = 32;
     assert_eq!(entries.len(), out.len());
-    static SINGLE_PASS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if entries.len() <= 1 || *SINGLE_PASS.get_or_init(|| {
-        std::env::var_os("LARP_DESCRIPTOR_SINGLE_PASS").is_some_and(|v| v == "1")
-    }) {
+    if entries.len() <= 1 || single_pass_enabled() {
         return read_records_single_pass(entries, out, handle_of, read, pack);
     }
     let mut pending: [MaybeUninit<(*const AtomicU64, u64)>; CHUNK] = [const { MaybeUninit::uninit() }; CHUNK];
@@ -2246,6 +2359,147 @@ fn read_records_batch<T, O>(
             }
         }
     }
+}
+
+fn single_pass_enabled() -> bool {
+    static SINGLE_PASS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SINGLE_PASS.get_or_init(|| std::env::var_os("LARP_DESCRIPTOR_SINGLE_PASS").is_some_and(|v| v == "1"))
+}
+
+#[test]
+fn candidate_groups_follow_block_boundaries_and_preserve_duplicate_entries() {
+    let entries = [0, 1, 2, 2, 3, 7, 8];
+    let mut groups = Vec::new();
+    let mut first = 0;
+    while first < entries.len() {
+        let (_, end) = group_end(0x10000, &entries, u32::MAX, first);
+        groups.push(end - first);
+        first = end;
+    }
+    assert_eq!(groups, [3, 2, 1, 1]);
+    assert_eq!(group_end(u64::MAX - 10, &[0, 1], u32::MAX, 0).1, 1);
+}
+
+#[test]
+fn grouped_table_reads_preserve_order_boundaries_and_repetitions() {
+    for offset in 0..8u64 {
+        for len in [0usize, 1, 2, 7, 8, 9, 31, 32, 33] {
+            let table = 0x10000 + offset * 32;
+            let mut entries: Vec<u32> = (0..len as u32).collect();
+            if len > 4 { entries[3] = entries[2]; }
+            let read = |address| [address, address + 1, address + 2, address + 3];
+            let mut grouped = vec![[0; 4]; len];
+            let mut reference = vec![[0; 4]; len];
+            read_table_groups(table, &entries, u32::MAX, &mut grouped, read, std::convert::identity);
+            read_records_batch(&entries, &mut reference, |&i| table + u64::from(i) * 32, read, std::convert::identity);
+            assert_eq!(grouped, reference, "offset={offset} len={len}");
+        }
+    }
+}
+
+#[test]
+fn grouped_table_retries_a_write_during_the_first_record() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    if stripe_shift() != COARSE_STRIPE_SHIFT { return; }
+    let table = 0x10000u64;
+    let slots = [const { [const { AtomicU64::new(0) }; 4] }; 8];
+    let overlap = Barrier::new(2);
+    let mut out = [[0; 4]; 8];
+    let entries: Vec<u32> = (0..8).collect();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            overlap.wait();
+            let guard = writing(table);
+            for words in &slots {
+                for word in words { word.store(1, Relaxed); }
+            }
+            drop(guard);
+            overlap.wait();
+        });
+        let mut paused = false;
+        read_table_groups(table, &entries, u32::MAX, &mut out, |handle| {
+            let index = ((handle - table) / 32) as usize;
+            std::array::from_fn(|i| {
+                let value = slots[index][i].load(Relaxed);
+                if index == 0 && i == 1 && !paused {
+                    paused = true;
+                    overlap.wait();
+                    overlap.wait();
+                }
+                value
+            })
+        }, std::convert::identity);
+    });
+    assert_eq!(out, [[1; 4]; 8]);
+}
+
+#[test]
+fn grouped_table_initializes_null_overflow_and_uninit_slots() {
+    let entries = [0, 1, 2, u32::MAX];
+    let mut output = [const { MaybeUninit::uninit() }; 4];
+    read_table_groups(u64::MAX - 63, &entries, u32::MAX, &mut output,
+        |h| [h; 4], MaybeUninit::new);
+    // SAFETY: the grouping function initializes every output.
+    let values = output.map(|x| unsafe { x.assume_init() });
+    assert_eq!(values, [[u64::MAX - 63; 4], [u64::MAX - 31; 4], [0; 4], [0; 4]]);
+    let mut null_out = [const { MaybeUninit::uninit() }; 2];
+    table_batch(0, &[0, 1], u32::MAX, &mut null_out, MaybeUninit::new);
+    // SAFETY: table_batch initializes every output even for a null table.
+    assert_eq!(null_out.map(|x| unsafe { x.assume_init() }), [[0; 4]; 2]);
+}
+
+#[test]
+fn grouped_table_does_not_merge_distinct_blocks_with_colliding_stripes() {
+    if stripe_shift() != COARSE_STRIPE_SHIFT { return; }
+    let table = 0x30000u64;
+    let index = (8..200_000u32).find(|&i| {
+        let address = table + u64::from(i) * 32;
+        address >> 8 != table >> 8 && std::ptr::eq(stripe(address), stripe(table))
+    }).expect("stripe collision");
+    let mut out = [[0; 4]; 3];
+    let mut calls = Vec::new();
+    read_table_groups(table, &[0, 1, index], u32::MAX, &mut out, |handle| {
+        calls.push(handle);
+        [handle; 4]
+    }, std::convert::identity);
+    assert_eq!(calls, [table, table + 32, table + u64::from(index) * 32]);
+    assert_eq!(out[2], [table + u64::from(index) * 32; 4]);
+}
+
+#[test]
+fn grouped_table_retries_a_write_during_the_last_record() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    if stripe_shift() != COARSE_STRIPE_SHIFT { return; }
+    let table = 0x20000u64;
+    let slots = [const { [const { AtomicU64::new(0) }; 4] }; 8];
+    let overlap = Barrier::new(2);
+    let mut out = [[0; 4]; 8];
+    let entries: Vec<u32> = (0..8).collect();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            overlap.wait();
+            let guard = writing(table + 7 * 32);
+            for words in &slots { for word in words { word.store(1, Relaxed); } }
+            drop(guard);
+            overlap.wait();
+        });
+        let mut paused = false;
+        read_table_groups(table, &entries, u32::MAX, &mut out, |handle| {
+            let index = ((handle - table) / 32) as usize;
+            std::array::from_fn(|i| {
+                let value = slots[index][i].load(Relaxed);
+                if index == 7 && i == 1 && !paused {
+                    paused = true;
+                    overlap.wait();
+                    overlap.wait();
+                }
+                value
+            })
+        }, std::convert::identity);
+    });
+    assert_eq!(out, [[1; 4]; 8]);
 }
 
 /// Decodes a valid view slot record from 4 pre-read `u64` words.

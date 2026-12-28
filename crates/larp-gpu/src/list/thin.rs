@@ -1132,6 +1132,35 @@ static WORK: Condvar = Condvar::new();
 const WORKER_QUANTUM: usize = 1;
 static SUBMITTING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+// Read without taking READY or a storage lock. Counts only submitters actually
+// waiting for a required translation, not submissions doing useful work.
+static STORAGE_YIELD_WAITERS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn dstorage_yield_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        let enabled = is_on(std::env::var("LARP_DSTORAGE_YIELD_TRANSLATION").ok().as_deref());
+        tracing::info!(enabled, "dstorage helper yield on blocked translation (LARP_DSTORAGE_YIELD_TRANSLATION)");
+        enabled
+    })
+}
+
+pub fn dstorage_translation_waiting() -> bool {
+    dstorage_yield_enabled() && STORAGE_YIELD_WAITERS.load(Acquire) != 0
+}
+
+struct StorageYieldWait;
+impl StorageYieldWait {
+    fn begin() -> Option<Self> {
+        if !dstorage_yield_enabled() { return None; }
+        STORAGE_YIELD_WAITERS.fetch_add(1, AcqRel);
+        Some(Self)
+    }
+}
+impl Drop for StorageYieldWait {
+    fn drop(&mut self) { STORAGE_YIELD_WAITERS.fetch_sub(1, AcqRel); }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 enum Pressure {
@@ -1939,6 +1968,16 @@ impl Drop for TailWriter<'_> {
     fn drop(&mut self) {
         self.0.writers.fetch_sub(1, Release);
     }
+}
+
+/// Opt-in priority donation to the owner of the list blocking submission.
+fn early_tail_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| is_on(std::env::var("LARP_THIN_EARLY_TAIL").ok().as_deref()))
+}
+
+fn early_tail_candidate(enabled: bool, prefix: bool, pending: usize, token: u64, attempted: Option<u64>) -> bool {
+    enabled && (prefix || pending == 1) && token != 0 && attempted != Some(token)
 }
 
 fn tail_boost() -> Option<&'static TailBoost> {
@@ -3429,6 +3468,7 @@ fn start() {
     tracing::info!(
         threads = n,
         threads_started,
+        early_tail = early_tail_enabled() && tail_boost().is_some(),
         cap_16t = cap_16t(),
         early_priority = early_priority(),
         largest_first = by_size,
@@ -4358,6 +4398,9 @@ impl Batch {
         let mut adaptive_claims = 0u64;
         let mut waits = 0usize;
         let mut tail_boosts = 0usize;
+        let mut early_tail_attempted = None;
+        let mut early_tail_opportunities = 0u64;
+        let mut early_tail_grants = 0u64;
         let incomplete = pending.len();
         if !pending.is_empty() || !placed.waits.is_empty() {
             let _noted = crate::stall::doing(crate::stall::Doing::ListsLeft, incomplete as u64);
@@ -4506,13 +4549,29 @@ impl Batch {
                 }
                 let inner = held(&target.inner);
                 if !target.done() && !(gap.is_some() && target.cut.load(Acquire)) {
+                    // Donate the normal priority first, then consider the exclusive
+                    // tail permit only for the first gap or a single remaining list.
+                    if early_tail_enabled() && (gap.is_some() || pending.len() == 1) {
+                        boost_owner(target, true);
+                    }
                     let candidate = tail_boost().map(|tail| (tail, target.owner.load(Acquire)));
+                    if let Some((tail, token)) = candidate
+                        && early_tail_candidate(early_tail_enabled(), gap.is_some(), pending.len(), token, early_tail_attempted)
+                    {
+                        early_tail_attempted = Some(token);
+                        early_tail_opportunities += 1;
+                        if tail.timed_out(target, token, gap.is_some(), &WORKER_SLOTS, set_tail_priority_os) {
+                            early_tail_grants += 1;
+                        }
+                    }
                     let start = measure.then(std::time::Instant::now);
                     // Experimental shorter rescan interval. Completion still wakes
                     // the condition variable immediately in both configurations.
                     let short = short_wait_enabled();
                     let timeout = std::time::Duration::from_millis(if short { 1 } else { 5 });
+                    let waiting = StorageYieldWait::begin();
                     let notified = target.wait_for_change(inner, true, timeout);
+                    drop(waiting);
                     if let Some(start) = start {
                         sleep_us += start.elapsed().as_micros() as u64;
                         waits += 1;
@@ -4554,7 +4613,7 @@ impl Batch {
         let total_us = (thin_t0.elapsed().as_micros() as u64).saturating_sub(send_us);
         crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
         if benchmark {
-            crate::queue::metrics::translation(inline_us, sleep_us, dependency_sleep_us);
+            crate::queue::metrics::translation(inline_us, sleep_us, dependency_sleep_us, early_tail_opportunities, early_tail_grants);
         }
         if threshold != 0 {
             crate::host::trace_translation(inline_us, sleep_us, adaptive_claims);
@@ -4566,7 +4625,7 @@ impl Batch {
                 total_us, closed_us, inline_us, sleep_us, inline_lists, waits, incomplete,
                 lists, other_us, earlier_close_us,
                 tid = crate::host::thread_id(), promote_us, dependency_sleep_us, adaptive_claims,
-                tail_boosts = (tail_boosts != 0).then_some(tail_boosts),
+                tail_boosts = (tail_boosts != 0).then_some(tail_boosts), early_tail_opportunities, early_tail_grants,
                 "deferred lists: submission time on the calling thread"
             );
             if let Some(t) = last_done {
@@ -5355,11 +5414,12 @@ fn translate(list: This, stream: &[u64], recording: &Recording) -> (u64, bool) {
     let mut progress = Progress { calls: 0, skip: recording.abandoned.load(Acquire), counts: ChunkCounts::default() };
     let mut commands = commands(stream);
     let mut closed = false;
+    let measure_operations = trace_us() != 0;
     let outer = recording.called.as_ref().map(|called| TRANSLATING.replace(Some(called.clone())));
     // SAFETY: `list` is always a non-thin back `List` owned exclusively by
     // this translator. The borrow ends with each run of calls, before a call
     // that takes the list itself and so makes its own.
-    while let Some((op, w)) = translate_run(unsafe { super::recording(list) }, &mut commands, recording, &mut progress) {
+    while let Some((op, w)) = translate_run(unsafe { super::recording(list) }, &mut commands, recording, &mut progress, measure_operations) {
         closed |= translate_call(list, op, w, recording);
     }
     if let Some(outer) = outer {
@@ -5384,9 +5444,10 @@ fn translate_run<'a>(
     commands: &mut impl Iterator<Item = (u64, &'a [u64])>,
     recording: &Recording,
     Progress { calls, skip, counts }: &mut Progress,
+    measure_operations: bool,
 ) -> Option<(u64, &'a [u64])> {
     for (op, w) in commands {
-        let _measurement = OperationTimer::start(op);
+        let _measurement = measure_operations.then(|| OperationTimer::start(op));
         *calls += 1;
         if *calls % 64 == 0 {
             *skip = recording.abandoned.load(Acquire);
@@ -5620,8 +5681,7 @@ static OP_COUNT: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic:
 
 struct OperationTimer(usize, std::time::Instant);
 impl OperationTimer {
-    fn start(op: u64) -> Option<Self> {
-        if trace_us() == 0 { return None; }
+    fn start(op: u64) -> Self {
         let category = match op {
             plain_op::SET_PIPELINE => 0,
             TABLE | ROOT_VIEW | plain_op::GRAPHICS_VIEW | plain_op::COMPUTE_VIEW => 1,
@@ -5629,7 +5689,7 @@ impl OperationTimer {
             plain_op::DRAW | plain_op::DRAW_INDEXED | plain_op::DISPATCH | plain_op::DISPATCH_X | plain_op::DISPATCH_MESH | plain_op::DISPATCH_MESH_X | plain_op::EXECUTE_INDIRECT => 3,
             _ => 4,
         };
-        Some(Self(category, std::time::Instant::now()))
+        Self(category, std::time::Instant::now())
     }
 }
 impl Drop for OperationTimer {
@@ -6964,6 +7024,17 @@ mod scheduler_tests {
         assert_eq!(tail_boost().is_some(), TailBoost::requested(value.as_deref(), priority_mode()));
     }
 
+    #[test]
+    fn early_tail_only_attempts_blocking_prefix_or_one_pending_once_per_owner() {
+        assert!(!early_tail_candidate(false, true, 1, 1, None));
+        assert!(!early_tail_candidate(true, false, 2, 1, None));
+        assert!(!early_tail_candidate(true, true, 1, 0, None));
+        assert!(early_tail_candidate(true, true, 2, 1, None));
+        assert!(early_tail_candidate(true, false, 1, 1, None));
+        assert!(!early_tail_candidate(true, true, 1, 1, Some(1)));
+        assert!(early_tail_candidate(true, true, 1, 3, Some(1)));
+    }
+
     fn tail_candidate(slots: &[WorkerSlot], index: usize) -> (Recording, u64) {
         let worker = &slots[index];
         held(&worker.ctrl).handle = 10 + index;
@@ -7017,6 +7088,26 @@ mod scheduler_tests {
         rec.owner.store(new_token, Release);
         reject(new_token); // no existing donation to upgrade
         worker.end_recording();
+    }
+
+    #[test]
+    fn early_tail_rejects_stale_owner_and_releases_permit_after_finish() {
+        let tail = TailBoost::default();
+        let slots = [WorkerSlot::new()];
+        let worker = &slots[0];
+        let (rec, token) = tail_candidate(&slots, 0);
+        assert!(early_tail_candidate(true, true, 2, token, None));
+        rec.owner.store(0, Release);
+        assert!(!tail.timed_out(&rec, token, true, &slots, |_, _| unreachable!()));
+        rec.owner.store(token, Release);
+        // A failed system call must not reserve the exclusive permit.
+        assert!(!tail.timed_out(&rec, token, true, &slots, |_, _| false));
+        assert_eq!(tail.owner.load(Acquire), 0);
+        assert!(tail.timed_out(&rec, token, true, &slots, |_, raise| raise));
+        assert_eq!(tail.owner.load(Acquire), token);
+        worker.end_recording();
+        tail.finish(worker, token, |_, raise| !raise, || unreachable!());
+        assert_eq!(tail.owner.load(Acquire), 0);
     }
 
     #[test]

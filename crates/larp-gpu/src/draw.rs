@@ -4502,14 +4502,21 @@ fn transient_mode() -> TransientMode {
     static MODE: std::sync::OnceLock<TransientMode> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| {
         const FLAG: &str = "LARP_TRANSIENT_TABLE_CACHE";
-        if !opt_flag(FLAG) {
+        let mode = if !opt_flag(FLAG) {
             TransientMode::Off
         } else if cfg!(feature = "diagnostics") || std::env::var(FLAG).is_ok_and(|v| v.trim().eq_ignore_ascii_case("probe")) {
             // Diagnostics must still run carry_checked, constcheck and shows.
             TransientMode::Probe
         } else {
             TransientMode::Reuse
-        }
+        };
+        let transient_table_mode = match mode {
+            TransientMode::Off => "off",
+            TransientMode::Probe => "probe",
+            TransientMode::Reuse => "reuse",
+        };
+        tracing::info!(transient_table_mode, "benchmark: transient table cache mode");
+        mode
     })
 }
 
@@ -8952,7 +8959,9 @@ impl State {
         if cfg!(feature = "diagnostics") || counting {
             self.counted.last_indirect = None;
         }
-        if compute || crate::cardzones::draws_by_pipeline() {
+        // draws_by_pipeline() reads the same process-wide setting already
+        // sampled in counting above. Reuse it on this per-bind path.
+        if compute || counting {
             crate::cardzones::mark(list, p.pso.as_raw() as u64, || crate::cardzones::pipeline(p));
         } else {
             crate::cardzones::mark(list, self.targets_key | 2, || self.targets_name());
@@ -9585,12 +9594,14 @@ impl State {
                         }
                     }
                 };
-                for u in &t.host.user_data {
-                    if u.root == RootType::Other(larp_shader::emit::USER_PROMOTED_SRV_SHIFTS) {
+                for (u, kind) in &plan.user_words {
+                    use crate::pipeline::host::UserWordKind;
+                    if *kind == UserWordKind::Inline { continue; }
+                    if *kind == UserWordKind::Shifts {
                         values[u.index as usize] = promoted_srv_shifts;
                         continue;
                     }
-                    if u.root == RootType::Other(larp_shader::emit::USER_VIEW_BIAS) {
+                    if *kind == UserWordKind::Bias {
                         let roots = if compute { &self.compute } else { &self.graphics };
                         let Ok(bias) = view_bias(roots, &self.upload_blocks, u.slot, |a| {
                             Ok(self.memo.find_ref(a, 1, Asker::ViewBias)?.map(|s| (s.offset(a) & 15) as u32))
@@ -9603,9 +9614,7 @@ impl State {
                         values[u.index as usize] = bias;
                         continue;
                     }
-                    if let RootType::Other(kind) = u.root {
-                        if plan.inline.is_some() && (crate::pipeline::inline_cs::tagged(u.root)
-                            || crate::pipeline::inline_v2::tagged(u.root)) { continue }
+                    if let UserWordKind::Host(kind) = *kind {
                         values[u.index as usize] =
                             self.host_word(compute, kind, u.slot, u.dword, memory.as_ref());
                         continue;

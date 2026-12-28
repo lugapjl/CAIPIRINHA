@@ -22,6 +22,11 @@ struct Conditions {
     track: String,
     title: Option<String>,
     workers: u64,
+    recording_workers: Option<u64>,
+    executable: Option<String>,
+    early_tail: Option<bool>,
+    transient_table_mode: Option<String>,
+    descriptor_group_read: Option<bool>,
 }
 
 struct Measurement {
@@ -114,6 +119,11 @@ fn measure(
             workers: resources
                 .translators_started
                 .ok_or("threads sem confirmação")?,
+            recording_workers: resources.recording_effective,
+            executable: run["build"]["executable_sha256"].as_str().map(str::to_owned),
+            early_tail: resources.early_tail,
+            transient_table_mode: resources.transient_table_mode.clone(),
+            descriptor_group_read: resources.descriptor_group_read,
         },
         fps: positive("fps_mean")?,
         low,
@@ -264,6 +274,11 @@ mod tests {
                     track: "atlantic".into(),
                     title: None,
                     workers,
+                    recording_workers: None,
+                    executable: None,
+                    early_tail: None,
+                    transient_table_mode: None,
+                    descriptor_group_read: None,
                 },
                 fps,
                 low: 13.,

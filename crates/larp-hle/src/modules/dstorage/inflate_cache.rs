@@ -46,6 +46,25 @@ impl Shard {
         Some(value.clone())
     }
 
+    fn trim_into(&mut self, limit: usize, retired: &mut [Option<Arc<Vec<u8>>>]) -> usize {
+        let mut count = 0;
+        while self.used > limit && count < retired.len() {
+            let Some(key) = self.order.pop_front() else { break };
+            if let Some((_, referenced)) = self.data.get_mut(&key)
+                && std::mem::take(referenced)
+            {
+                self.order.push_back(key);
+                continue;
+            }
+            if let Some((value, _)) = self.data.remove(&key) {
+                self.used -= value.capacity();
+                retired[count] = Some(value);
+                count += 1;
+            }
+        }
+        count
+    }
+
     // Second chance for frequently zoomed assets. A scan of unrelated world
     // data should evict cold entries first. One order entry per live key.
     fn insert(&mut self, key: Key, value: Arc<Vec<u8>>, budget: usize, retired: &mut Vec<Arc<Vec<u8>>>) {
@@ -151,13 +170,40 @@ static RELEASES: AtomicU64 = AtomicU64::new(0);
 // Only the opt-in scheduler callback changes this flag. Shard and spare
 // locks order any insertion racing the worker's sweep.
 static UNDER_PRESSURE: AtomicBool = AtomicBool::new(false);
+// Ten one-second healthy samples restore the full budget in two steps.
+static PARTIAL_RECOVERY: AtomicU64 = AtomicU64::new(10);
 
 pub(super) fn under_pressure() -> bool {
     UNDER_PRESSURE.load(Relaxed)
 }
 
 pub(super) fn set_pressure(low: bool) {
+    if low && partial_reclaim() {
+        PARTIAL_RECOVERY.store(0, Relaxed);
+    }
     UNDER_PRESSURE.store(low, Relaxed);
+}
+
+pub(super) fn healthy_sample() {
+    let _ = PARTIAL_RECOVERY.fetch_update(Relaxed, Relaxed, |samples| {
+        (samples < 10).then_some(samples + 1)
+    });
+}
+
+fn recovery_budget(full: usize, samples: u64) -> usize {
+    match samples {
+        0..=4 => full / 2,
+        5..=9 => full - full / 4,
+        _ => full,
+    }
+}
+
+fn admission_limit(full: usize) -> usize {
+    if under_pressure() {
+        if partial_reclaim() { full / 2 } else { 0 }
+    } else {
+        recovery_budget(full, PARTIAL_RECOVERY.load(Relaxed))
+    }
 }
 
 /// Every worker's buffers, so that pressure also reaches those of a worker
@@ -271,9 +317,12 @@ fn insert_and_collect(
     let _ = retired.try_reserve_exact(MAX_ENTRIES);
     let mut shard = bucket.lock().unwrap_or_else(|e| e.into_inner());
     // A miss may have begun before pressure and completed after the sweep.
-    if !under_pressure() {
-        shard.insert(key, decoded.clone(), limit, retired);
-    }
+    let current = if !under_pressure() && PARTIAL_RECOVERY.load(Relaxed) >= 10 {
+        limit
+    } else {
+        admission_limit(budget()).min(limit)
+    };
+    shard.insert(key, decoded.clone(), current, retired);
 }
 
 fn allocate_output(
@@ -367,6 +416,50 @@ pub(super) fn release_decoded() {
     }
 }
 
+fn partial_reclaim() -> bool {
+    let policy = super::scheduling();
+    policy.zlib_partial_reclaim && !policy.zlib_reclaim
+}
+
+/// Retire cold cache entries down to the per-shard pressure budget. Active
+/// readers retain their Arc. Retired entries are dropped after releasing the
+/// shard lock. A second chance protects entries read since the last sweep.
+#[cold]
+pub(super) fn release_partial() {
+    RELEASES.fetch_add(1, Relaxed);
+    for worker in WORKER_SPARES.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        if let Some(spares) = worker.upgrade() {
+            let old = std::mem::replace(&mut *lock_spares(&spares), Spares::new());
+            drop(old);
+        }
+    }
+    let limit = budget() / 2;
+    let mut before = 0usize;
+    let mut after = 0usize;
+    if let Some(shards) = CACHE.get() {
+        for shard in shards {
+            let mut first = true;
+            let mut removed = 0usize;
+            loop {
+                // A fixed batch guarantees forward progress even if heap
+                // allocation fails, and destructors run after unlocking.
+                let mut retired: [Option<Arc<Vec<u8>>>; 32] = std::array::from_fn(|_| None);
+                let mut guard = shard.lock().unwrap_or_else(|e| e.into_inner());
+                if first { before += guard.used; first = false; }
+                let count = guard.trim_into(limit, &mut retired);
+                removed += count;
+                let done = guard.used <= limit || count == 0 || removed >= MAX_ENTRIES;
+                if done { after += guard.used; }
+                drop(guard);
+                drop(retired);
+                if done { break; }
+            }
+        }
+    }
+    tracing::info!(budget_bytes_per_shard = limit, before_bytes = before, after_bytes = after,
+        "dstorage: partial decoded cache trim");
+}
+
 fn shard(key: &Key) -> &'static Mutex<Shard> {
     let shards = CACHE.get_or_init(|| std::array::from_fn(|_| Mutex::default()));
     let seed = match key.source {
@@ -446,7 +539,7 @@ pub(super) struct Miss(Option<(Key, usize)>);
 /// handle. A new open always receives a fresh generation, even at the same
 /// path and object address. Memory sources can be overwritten between reads.
 pub(super) fn lookup(request: &Request) -> Lookup {
-    lookup_with_limit(request, if under_pressure() { 0 } else { budget() })
+    lookup_with_limit(request, admission_limit(budget()))
 }
 
 fn lookup_with_limit(request: &Request, limit: usize) -> Lookup {
@@ -495,7 +588,7 @@ impl Miss {
     pub(super) fn remember_stored(self, bytes: &[u8]) {
         let Some((key, limit)) = self.0 else { return };
         let size = key.size as usize;
-        if bytes.len() > size || under_pressure() {
+        if bytes.len() > size || (under_pressure() && !partial_reclaim()) {
             return;
         }
         let mut data = take_spare(size, limit).unwrap_or_else(|| Spare::Owned(Vec::new()));
@@ -1508,6 +1601,54 @@ pub(super) mod tests {
         assert_eq!((cache.used, cache.order.len(), cache.data.len()), (0, 0, 0));
         cache.insert(key(0), Arc::new(vec![3; 8]), 8, &mut Vec::new());
         assert_eq!(cache.get(&key(0)).unwrap().as_slice(), &[3; 8]);
+    }
+
+    #[test]
+    fn partial_budget_recovers_in_two_bounded_steps() {
+        for samples in 0..5 { assert_eq!(recovery_budget(120, samples), 60); }
+        for samples in 5..10 { assert_eq!(recovery_budget(120, samples), 90); }
+        assert_eq!(recovery_budget(120, 10), 120);
+        assert_eq!(recovery_budget(120, u64::MAX), 120);
+        let policy = super::super::Scheduling::from_env(|name| {
+            (name == "LARP_DSTORAGE_ZLIB_PARTIAL_RECLAIM").then(|| "1".to_owned())
+        });
+        assert!(policy.ram_pressure_handler().is_some());
+        assert!(policy.zlib_partial_reclaim);
+        assert!(!policy.zlib_reclaim);
+    }
+
+    #[test]
+    fn partial_trim_respects_second_chance_and_active_readers() {
+        let mut cache = Shard::default();
+        let mut evicted = Vec::with_capacity(4);
+        for i in 0..4 {
+            cache.insert(key(i), Arc::new(vec![i as u8; 8]), 32, &mut evicted);
+        }
+        let active = cache.get(&key(0)).unwrap();
+        let mut retired: [Option<Arc<Vec<u8>>>; 4] = std::array::from_fn(|_| None);
+        assert_eq!(cache.trim_into(16, &mut retired), 2);
+        assert_eq!(cache.used, 16);
+        assert!(cache.get(&key(0)).is_some());
+        assert!(cache.get(&key(1)).is_none());
+        assert!(cache.get(&key(2)).is_none());
+        assert_eq!(active.as_slice(), &[0; 8]);
+        drop(retired);
+        assert_eq!(active.as_slice(), &[0; 8]);
+    }
+
+    #[test]
+    fn partial_trim_progresses_without_heap_allocations() {
+        let mut cache = Shard::default();
+        let mut insertion = Vec::new();
+        for i in 0..3 {
+            cache.insert(key(i), Arc::new(vec![i as u8; 8]), 24, &mut insertion);
+        }
+        let mut batch: [Option<Arc<Vec<u8>>>; 1] = [None];
+        for remaining in [16, 8, 0] {
+            assert_eq!(cache.trim_into(0, &mut batch), 1);
+            assert_eq!(cache.used, remaining);
+            drop(batch[0].take());
+        }
     }
 
     #[test]

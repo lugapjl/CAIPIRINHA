@@ -8,6 +8,21 @@ export interface BenchmarkSummary {
 }
 
 export interface BenchmarkResourceSummary {
+  captureSystemCpuPct?: number | null
+  captureGameCpuPct?: number | null
+  captureRamMinBytes?: number | null
+  recordingEffective?: number | null
+  transientTableMode?: string | null
+  descriptorGroupRead?: boolean | null
+  descriptorTableSlots?: number | null
+  descriptorEligibleSlots?: number | null
+  descriptorGroupSizes?: number[] | null
+  descriptorRetriedGroups?: number | null
+  descriptorRetriedSlots?: number | null
+  descriptorStripeChecks?: number | null
+  earlyTail?: boolean | null
+  earlyTailOpportunities?: number | null
+  earlyTailGrants?: number | null
   runtimeSamples?: number | null
   queueBusyAvgPct?: number | null
   smallBatchEnabled?: boolean | null

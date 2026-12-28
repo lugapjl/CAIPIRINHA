@@ -3594,6 +3594,7 @@ pub use thin::{
     update_dstorage_pressure,
 };
 pub use thin::dstorage_backlog;
+pub use thin::{dstorage_translation_waiting, dstorage_yield_enabled};
 pub(crate) use thin::{Called, DetileQueued, WorkerSlot, defer_rr_evaluate, inline_compile, is_front, pack_owner, rr_early, translating, unpack_owner};
 
 /// Configured Windows priority of the list translators, without starting them.
