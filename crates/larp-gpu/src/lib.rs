@@ -82,6 +82,7 @@ mod copystat;
 #[cfg(feature = "diagnostics")]
 pub use copystat::Counting;
 pub mod descriptor;
+mod descriptor_reuse_probe;
 pub mod device;
 mod draw;
 mod drivercache;

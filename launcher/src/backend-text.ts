@@ -44,6 +44,7 @@ const formattedMessages: readonly [RegExp, string][] = [
   [/^SHA-256 mismatch: (.+) does not match a file for (.+)$/, "SHA-256 mismatch: {0} does not match a file for {1}"],
   [/^SHA-256 mismatch for (.+)\. Expected (.+), received (.+)$/, "SHA-256 mismatch for {0}. Expected {1}, received {2}"],
   // PC Setup: reviewed pagefile and DXR rows.
+  [/^Set up in a way VODKA does not change automatically\. Check it in the Windows Virtual memory settings\.$/, 'Set up in a way VIdra does not change automatically. Check it in the Windows Virtual memory settings.'],
   [/^System managed, but only ([\d.]+) GB free on ([A-Z]:)\. Windows needs about 20 GB free to grow the pagefile, or the game can crash with os error 1455\.$/, 'System managed, but only {0} GB free on {1}. Windows needs about 20 GB free to grow the pagefile, or the game can crash with os error 1455.'],
   [/^Configured with a system-managed pagefile on ([A-Z]:)\. Restart Windows to apply it\.$/, 'Configured with a system-managed pagefile on {0}. Restart Windows to apply it.'],
   [/^Windows did not start the pagefile on ([A-Z]:) after the restart\. Check that the drive is connected, or use Restore previous\.$/, 'Windows did not start the pagefile on {0} after the restart. Check that the drive is connected, or use Restore previous.'],

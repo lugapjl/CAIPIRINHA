@@ -14340,6 +14340,13 @@ impl State {
         // No driver calls, staging, residency waits or scratch uploads under
         // the rewrite lock. Live still protects the staged slots we resolve.
         drop(guard);
+        // Diagnostic only: all words were freshly read above. This does not
+        // change rendering or establish that an equal snapshot is reusable.
+        if all && all_in_heap && matches!(described, Described::Transient(_))
+            && crate::descriptor_reuse_probe::enabled()
+        {
+            crate::descriptor_reuse_probe::observe(table, &built.entries, &snapshot.entries);
+        }
         let title = |k: u32| (k < in_heap).then(|| first + k);
         // Sample after the striped snapshot. Never give an answer from an
         // older movement epoch the newer stamp, including a prior carry.

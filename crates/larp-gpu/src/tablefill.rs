@@ -368,6 +368,19 @@ mod layout_tests {
     use super::*;
 
     #[test]
+    fn fill_note_is_thread_local_single_use_and_only_keeps_latest_fill() {
+        let layout = [0u8; 16];
+        let address = layout.as_ptr() as u64;
+        NOTE.set((0, 0));
+        filled(0x1000, address);
+        assert_eq!(std::thread::spawn(|| noted(0x1000)).join().unwrap(), None);
+        filled(0x2000, address);
+        assert_eq!(noted(0x1000), None);
+        assert_eq!(noted(0x2000), Some(address));
+        assert_eq!(noted(0x2000), None);
+    }
+
+    #[test]
     fn unified_layout_content_runs_and_legacy_fallback() {
         let mut layout = [0u8; 40];
         layout[8] = 7;

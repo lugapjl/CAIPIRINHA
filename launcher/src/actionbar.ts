@@ -62,6 +62,11 @@ function home(): string {
       </div>
       <div class="shader-progress" id="home-progress" hidden></div>
     </div>
+    <nav class="home-shortcuts" aria-label="${tx('Primary views')}">
+      <button type="button" data-jump-settings="graphics">${icons.settings}<span>${tx('Graphics')}</span></button>
+      <button type="button" data-tab="Benchmark">${icons.benchmark}<span>${tx('Benchmark')}</span></button>
+      <button type="button" data-tab="System">${icons.setup}<span>${tx('System')}</span></button>
+    </nav>
     <dl class="home-facts" id="home-facts"></dl>
     <div class="home-foot">
       <button type="button" class="rail-update-btn" id="home-version" popovertarget="update-menu"></button>

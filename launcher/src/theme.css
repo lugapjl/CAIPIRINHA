@@ -190,7 +190,7 @@
  * --night is the ink of the palms and the header pills, --day the text on them. */
 :root,
 :root[data-theme="ember"] {
-  --glow: #777a7e;
+  --glow: #909397;
   --sky-top: #111214;
   --sky-mid: #171819;
   --sky-low: #202123;

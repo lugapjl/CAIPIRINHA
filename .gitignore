@@ -1,5 +1,9 @@
 /target/
 /dist/
+# Local build packages and preserved copies may contain installed runtimes.
+/dist-backup-*/
+/vidra-test-*/
+/vidra-aero-test-*/
 /Run-Bench.ps1
 node_modules/
 /apps/launcher/src-tauri/target/

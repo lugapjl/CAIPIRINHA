@@ -42,6 +42,8 @@ Shared <commit12>-<yyyyMMddHHmmss> identity. Required for a fresh -WithLinux bui
 With -SkipBuild the staged Windows executables provide the identity.
 .PARAMETER AllowDirty
 Packages a checkout with uncommitted changes, including untracked files (test builds only).
+.PARAMETER OutputDirectory
+Optional empty directory for the package. Keeps an existing dist installation untouched.
 .EXAMPLE
 .\scripts\build-release.ps1 -TargetDir ..\vodka-fat
 .EXAMPLE
@@ -58,6 +60,7 @@ param(
     [string]$LinuxLauncherSha256,
     [string]$BuildId,
     [switch]$AllowDirty,
+    [string]$OutputDirectory,
     [string]$PgoProfdata,
     [switch]$AllowSlowToolchain,
     [string]$Toolchain,
@@ -647,6 +650,19 @@ $zipName = 'VIdra-win64.zip'
 $setupName = 'Vodka-Continued-Setup.exe'
 $linuxName = 'vodka-continued-linux-x86_64.tar.gz'
 $dist = Join-Path $repo 'dist'
+if ($OutputDirectory) {
+    $dist = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+    if (Test-Path -LiteralPath $dist) {
+        $outputItem = Get-Item -LiteralPath $dist -Force
+        if (-not $outputItem.PSIsContainer -or ($outputItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            @(Get-ChildItem -LiteralPath $dist -Force).Count -ne 0) {
+            throw "OutputDirectory must be an empty normal directory: '$dist'."
+        }
+    } else {
+        New-Item -ItemType Directory -Path $dist -ErrorAction Stop | Out-Null
+    }
+    $dist = (Resolve-Path -LiteralPath $dist).ProviderPath
+}
 $release = Join-Path $dist $package
 $stage = Join-Path $dist ('.release-' + [guid]::NewGuid().ToString('N') + '.part')
 $payload = Join-Path $stage $package

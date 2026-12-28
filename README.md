@@ -325,6 +325,8 @@ You need Rust through rustup, Visual Studio Build Tools with the C++ workload an
 
 Run `VIdra-Manager.bat` from the checkout to open the project builder. Choose **3** for a normal local build: it compiles the launcher and runtime and prepares `dist\VIdra-win64.zip` plus `dist\SHA256SUMS.txt` at the current version. You do **not** need option 4 after option 3.
 
+Choose **5** to build a test package in a new, separate `vidra-test-...` directory. This preserves an existing `dist` installation, including its D3D12 runtime and personal files. The manager prints the package path when it finishes. This is a test build, not an automatically published release.
+
 Choose **4** only when preparing a new release. It asks for the next version and release notes, updates the version manifests, lockfiles, README example and changelog, then builds a package. It does not commit or publish anything. Review and commit those version changes, then run **3** again so the final package contains the build ID for that commit. To publish, push the commit and manually run the **Release** workflow from GitHub Actions with **Publish the release** enabled.
 
 If pnpm is unavailable but `launcher\dist` already exists, the launcher and combined build reuse that compiled frontend. Install Node.js and pnpm to rebuild frontend source changes.

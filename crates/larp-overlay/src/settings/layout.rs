@@ -220,7 +220,8 @@ pub(super) fn label(setting: &Setting, control: Rect) -> Label {
 
 pub(super) const DOT_RADIUS: f32 = 3.5;
 
-/// The dark pill around all tabs.
+/// Bounds of the tab strip, used to check spacing.
+#[cfg(test)]
 pub(super) fn menu(view: &SettingsView) -> Option<Rect> {
     let first = tabs(view).next()?.1;
     let last = tabs(view).last()?.1;

@@ -568,6 +568,15 @@ public class ManifestFixture {
     Set-FixtureFile "target/$odName" ('2' * 32)
     Set-FixtureShaderPackHash ''
     & $packager -TargetDir $target -SkipBuild -SkipInstaller -SkipManifestCheck -AllowDirty
+    $separate = Join-Path $fixture 'separate-output'
+    & $packager -TargetDir $target -SkipBuild -SkipInstaller -SkipManifestCheck -AllowDirty -OutputDirectory $separate
+    $separateZip = Join-Path $separate 'VIdra-win64.zip'
+    if (-not (Test-Path -LiteralPath $separateZip -PathType Leaf)) { throw 'Separate output package missing.' }
+    $separateHash = (Get-FileHash -LiteralPath $separateZip).Hash
+    Assert-PackageFailure 'OutputDirectory must be an empty normal directory' @{
+        SkipManifestCheck = $true; AllowDirty = $true; OutputDirectory = $separate
+    }
+    if ((Get-FileHash -LiteralPath $separateZip).Hash -ne $separateHash) { throw 'Nonempty output was modified.' }
     Write-Host 'Release packaging checks passed.'
 } finally {
     if ((Test-Path -LiteralPath $fixture) -and (Resolve-Path -LiteralPath $fixture).ProviderPath -eq $fixture -and

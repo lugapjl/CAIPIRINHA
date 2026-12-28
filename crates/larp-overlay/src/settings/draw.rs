@@ -31,27 +31,21 @@ fn centred(c: &mut Canvas, rect: Rect, s: &str, style: TextStyle, colour: Rgb) {
 
 fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     let sky = Rect { height: LEAD.y, ..PANEL };
-    c.sky(sky, t.sky_top, t.sky_mid);
+    c.sky(sky, t.night, t.night);
     c.fill(Rect::new(1.0, 1.0, (PANEL.width - 2.0).max(0.0), 1.0), t.line_strong.mix(t.day, 0.12));
     widgets::logo(c, Point::new(LOGO.x, LOGO.y), LOGO.width);
-    if let Some(menu) = menu(view) {
-        c.rounded(menu, 3.0, t.night);
-    }
     let on_sky = widgets::on_sky(t);
     for (i, rect) in tabs(view) {
-        let colour = if i == view.tab {
-            c.rounded(rect, 3.0, t.day);
-            t.night
-        } else {
-            if view.hover == Some(Target::Tab(i)) {
-                c.rounded(rect, 3.0, on_sky.hover);
-            }
-            t.day
-        };
-        centred(c, rect.inset(5.0), &view.tabs[i], TAB, colour);
+        if view.hover == Some(Target::Tab(i)) && i != view.tab {
+            c.rounded(rect, 0.0, on_sky.hover);
+        }
+        if i == view.tab {
+            c.fill(Rect::new(rect.x + 5.0, rect.bottom() - 2.0, (rect.width - 10.0).max(0.0), 2.0), t.day);
+        }
+        centred(c, rect.inset(5.0), &view.tabs[i], TAB, t.day);
     }
     let hover = view.hover == Some(Target::Close);
-    c.rounded(CLOSE, 3.0, if hover { on_sky.hover } else { t.night });
+    c.rounded(CLOSE, 0.0, if hover { on_sky.hover } else { t.night });
     let style = TextStyle::new(Face::SemiBold, 15.0);
     let y = CLOSE.center().y;
     let x = CLOSE.x + 14.0;
@@ -121,14 +115,14 @@ fn list(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     });
     if let Some(thumb) = list.thumb() {
         let hover = matches!(view.hover, Some(Target::Scrollbar(_)));
-        c.rounded(thumb, 2.0, if hover { t.muted } else { t.line_strong });
+        c.rounded(thumb, 0.0, if hover { t.muted } else { t.line_strong });
     }
 }
 
 fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, setting: &Setting) {
     let selected = view.selected == i;
     if selected {
-        c.surface(rect, 3.0, t.surface);
+        c.surface(rect, 0.0, t.surface);
     } else if i > 0 && view.selected != i - 1 && matches!(view.rows[i - 1], Row::Setting(_)) {
         c.fill(rule(LABEL_X, rect.y, rect.right() - (LABEL_X - rect.x)), t.line);
     }
@@ -162,13 +156,13 @@ fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, set
         }
         Control::Switch(on) => {
             if hover == Some(Target::Switch(i)) {
-                c.rounded(highlight(control), 3.0, t.hover);
+                c.rounded(highlight(control), 0.0, t.hover);
             }
             widgets::switch(c, t, control, *on);
         }
         Control::Slider { value, fraction } => {
             if matches!(hover, Some(Target::Slider(n, _)) if n == i) {
-                c.rounded(highlight(control), 3.0, t.hover);
+                c.rounded(highlight(control), 0.0, t.hover);
             }
             widgets::slider(c, t, control, *fraction);
             let bounds = slider_value(control);
@@ -195,7 +189,7 @@ fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, set
 }
 
 fn card(c: &mut Canvas, t: &Theme, rect: Rect) {
-    c.surface(rect, 3.0, t.panel);
+    c.surface(rect, 0.0, t.panel);
     c.outline(rect, 3.0, 1.0, t.line);
 }
 

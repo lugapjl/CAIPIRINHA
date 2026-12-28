@@ -214,11 +214,13 @@ function experiment(run: BenchmarkRun): string {
   if (s.adaptive_pool === '1') tags.push(t('Adaptive RAM'))
   if (s.storage_reuse === '1') tags.push(t('Streaming reuse'))
   if (s.trace_cpu === '1') tags.push(t('Diagnostics'))
+  if (s.descriptor_reuse_probe === '1') tags.push(t('Diagnostics'))
   if (!tags.length || (tags.length === 1 && s.translators === '0')) tags.push(t('Control run'))
   return ' · ' + tags.join(' · ')
 }
 
 function exclusion(run: BenchmarkRun): string | undefined {
+  if (run.settings.descriptor_reuse_probe === '1') return 'Descriptor reuse probe is for diagnosis only.'
   if (run.settings.trace_cpu === '1') return 'CPU tracing is for diagnosis only.'
   if (run.settings.thin_small_batch == null) return // Legacy run
   const r = run.resources
@@ -335,11 +337,6 @@ function renderOptions(disabled: boolean): string {
       </div>
       ${switchRow('warmup', 'Warm-up run', page.warmup, disabled)}
       ${switchRow('uncapped', 'Uncapped frame rate', page.uncapped, disabled)}
-      ${switchRow('compareExperiments', 'Compare experiments automatically', page.compareExperiments, disabled || page.traceCpu || page.variants.length > 0)}
-      ${page.compareExperiments
-        ? `<p class="setting-desc">${tx('The control and each selected experiment run separately in rotating order. Planned runs including warm-ups: {0}.', (experimentCount() + 1) * (page.repeats + Number(page.warmup)))}</p>
-           <p class="setting-desc">${tx('One retry per Windows counter timeout. Open the latest run for Comparacao.md.')}</p>`
-        : page.traceCpu || page.variants.length ? `<p class="setting-desc">${tx('Automatic comparison requires tracing off and no graphics variants.')}</p>` : ''}
       <div class="setting-row">
         <label class="setting-label" for="bench-translators">${tx('Command translation threads')}</label>
         <div class="select-wrap">
@@ -349,14 +346,6 @@ function renderOptions(disabled: boolean): string {
           <span class="select-chevron">${icons.chevron}</span>
         </div>
       </div>
-      ${switchRow('longFirst', 'CPU · start translating long command lists earlier', page.longFirst, disabled)}
-      ${switchRow('tableMask', 'CPU · skip unused descriptor slots', page.tableMask, disabled)}
-      ${switchRow('queueScheduler', 'Group queue scans', page.queueScheduler, disabled)}
-      ${switchRow('adaptiveSteal', 'CPU · translate short tasks while workers wake up', page.adaptiveSteal, disabled)}
-      ${switchRow('smallBatch', 'CPU experiment · small command batches', page.smallBatch, disabled)}
-      ${switchRow('adaptivePool', 'RAM · release idle buffers under critical pressure', page.adaptivePool, disabled)}
-      ${switchRow('lowMemory', 'RAM experiment · 64 MiB cache under critical pressure', page.lowMemory, disabled)}
-      ${switchRow('storageReuse', 'Streaming · reuse decompression buffers', page.storageReuse, disabled)}
       ${switchRow('traceCpu', 'Trace CPU threads and slow submissions', page.traceCpu, disabled || page.compareExperiments)}
       ${page.traceCpu ? `<p class="setting-desc">${tx('CPU tracing is for diagnosis only.')}</p>` : ''}
       <p class="setting-desc">${tx('Frame generation is always off: VIrage measures rendered frames only.')}</p>

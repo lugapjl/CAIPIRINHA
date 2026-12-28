@@ -80,25 +80,29 @@ function Build-Runtime {
     Write-Host "Runtime: $(Join-Path $repo "target\$targetTriple\release\vodka.exe")"
 }
 
-function Build-Both {
+function Build-Both([switch]$Separate) {
+    $outputDir = if ($Separate) { Join-Path $repo ('vidra-test-' + [guid]::NewGuid().ToString('N')) } else { Join-Path $repo 'dist' }
+    $buildOptions = @{ SkipInstaller = $true; AllowDirty = $true }
+    if ($Separate) { $buildOptions.OutputDirectory = $outputDir }
     $manager = $null
     try { $manager = Get-PnpmCommand } catch { Write-Warning $_ }
     if ($manager) {
         $previousPath = $env:Path
         $env:Path = (Split-Path -Parent $manager.Path) + ';' + $previousPath
         try {
-            & $buildRelease -SkipInstaller -AllowDirty
+            & $buildRelease @buildOptions
             if ($LASTEXITCODE -ne 0) { throw "Combined build failed with exit code $LASTEXITCODE." }
         } finally {
             $env:Path = $previousPath
         }
     } else {
         Write-Warning 'pnpm is missing; building both executables and the package with the existing launcher/dist frontend.'
-        & $buildRelease -SkipInstaller -SkipFrontendBuild -AllowDirty
+        $buildOptions.SkipFrontendBuild = $true
+        & $buildRelease @buildOptions
         if ($LASTEXITCODE -ne 0) { throw "Combined build failed with exit code $LASTEXITCODE." }
     }
-    Write-Host "Release package: $(Join-Path $repo 'dist\VIdra-win64.zip')"
-    Write-Host "Checksums:       $(Join-Path $repo 'dist\SHA256SUMS.txt')"
+    Write-Host "Release package: $(Join-Path $outputDir 'VIdra-win64.zip')"
+    Write-Host "Checksums:       $(Join-Path $outputDir 'SHA256SUMS.txt')"
 }
 
 function Replace-ExactlyOnce([string]$Text, [string]$Pattern, [scriptblock]$Replacement, [string]$Label) {
@@ -191,6 +195,7 @@ do {
     Write-Host '2. Compile runtime only'
     Write-Host '3. Compile both and prepare package'
     Write-Host '4. Bump version and prepare a GitHub release'
+    Write-Host '5. Compile both into a separate test folder'
     Write-Host '0. Exit'
     $choice = Read-Host 'Choose an option'
     try {
@@ -199,8 +204,9 @@ do {
             '2' { Build-Runtime }
             '3' { Build-Both }
             '4' { Prepare-Release }
+            '5' { Build-Both -Separate }
             '0' { break }
-            default { Write-Host 'Choose 0, 1, 2, 3 or 4.' }
+            default { Write-Host 'Choose 0, 1, 2, 3, 4 or 5.' }
         }
     } catch {
         Write-Host "`nOperation stopped: $_" -ForegroundColor Red

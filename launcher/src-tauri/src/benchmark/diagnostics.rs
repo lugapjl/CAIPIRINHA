@@ -465,6 +465,9 @@ fn exclusion(meta: &Metadata) -> Option<&'static str> {
     if meta.settings.get("trace_cpu").is_some_and(|v| v == "1") {
         return Some("Diagnóstico com rastreamento");
     }
+    if meta.settings.get("descriptor_reuse_probe").is_some_and(|v| v == "1") {
+        return Some("Diagnóstico de descritores");
+    }
     let Some(s) = meta.resources.as_ref() else {
         return Some("Sem telemetria");
     };
@@ -858,6 +861,9 @@ mod tests {
         assert_eq!(env_value(&runner, "LARP_DSTORAGE_REUSE"), Some("0"));
         assert_eq!(env_value(&runner, "LARP_THIN_ADAPTIVE_STEAL"), Some("1"));
         meta.resources = Some(summary);
+        meta.settings.insert("descriptor_reuse_probe".into(), "1".into());
+        assert_eq!(exclusion(&meta), Some("Diagnóstico de descritores"));
+        meta.settings.remove("descriptor_reuse_probe");
         assert_eq!(
             check_mode(&meta),
             "Passagem concluída com configuração confirmada"

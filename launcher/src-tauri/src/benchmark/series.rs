@@ -87,6 +87,9 @@ fn measure(
     if meta.settings.get("trace_cpu").is_some_and(|v| v == "1") {
         return Err("diagnóstico");
     }
+    if meta.settings.get("descriptor_reuse_probe").is_some_and(|v| v == "1") {
+        return Err("diagnóstico de descritores");
+    }
     if !diagnostics::confirmed(meta) {
         return Err("configuração sem confirmação");
     }
@@ -263,6 +266,15 @@ impl Series {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn descriptor_probe_is_never_scored_as_a_benchmark() {
+        let meta: Metadata = serde_json::from_str(
+            r#"{"batch":"test","variant":0,"repeat":1,"warmup":false,"warmed":true,"started":0,"track":"atlantic","status":"complete","settings":{"descriptor_reuse_probe":"1"},"vodka":"","virage":""}"#
+        ).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(measure(dir.path(), &meta, false), Err("diagnóstico de descritores")));
+    }
 
     fn measured(variant: usize, repeat: u8, fps: f64, workers: u64) -> Attempt {
         Attempt {

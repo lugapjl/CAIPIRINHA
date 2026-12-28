@@ -122,12 +122,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     full.pipelines = Pipelines { ready: 18_204, making: 4, queued: 37 };
     perf.full = Some(Box::new(full));
     save("f9-everything", perf.draw(&theme, scale))?;
+    save("f9-everything-opacity-80", perf.draw_with_opacity(&theme, scale, 80))?;
 
     for (tab, name) in TABS.iter().enumerate() {
         let file = format!("f10-{}", name.to_lowercase().replace(' ', "-"));
         save(&file, settings(tab).draw(&theme, scale))?;
     }
     save("f10-graphics-blocked", blocked_frame_generation().draw(&theme, scale))?;
+    save("f10-graphics-opacity-80", settings(0).draw_with_opacity(&theme, scale, 80))?;
     Ok(())
 }
 
