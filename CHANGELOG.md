@@ -10,6 +10,7 @@ Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and stre
 - Documented the CPU/RAM investigation, Atlantic benchmark procedure and A/B/C comparison. The comparison did not demonstrate a reliable performance improvement.
 - Added security and contribution guidance and clarified the VODKA → VODKA Continued → LARP lineage. Updated ignore rules for generated files and local benchmark output.
 - Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
+- Draft cleanup: removed five experimental Play controls and forced their runtime switches off for Play, even when old settings or inherited environment variables request them. Saved settings are retained for compatibility with older versions; thread-count selection remains available. This change has not been compiled or validated in game.
 - Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
 - Localize missing shader-pack errors for both the old archive name and `VIdra-win64.zip`, preserving the reported folder path.
 - Improved text contrast at the end of the default theme's accent gradient.

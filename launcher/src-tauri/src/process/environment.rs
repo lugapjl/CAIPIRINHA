@@ -580,7 +580,7 @@ fn build_for_adapter(
     }
     // Explicit choices affect Play only. VIrage applies its own snapshot
     // after copying the Play environment, including explicit zeroes.
-    use config::{PlaySwitch, PlayThreads};
+    use config::PlayThreads;
     let experiments = launch.play_experiments;
     let threads = match experiments.play_translators {
         PlayThreads::Inherit => None,
@@ -592,16 +592,11 @@ fn build_for_adapter(
     if let Some(n) = threads {
         child.env("LARP_THIN_THREADS", n);
     }
-    for (key, choice) in [
-        ("LARP_THIN_LONG_FIRST", experiments.play_long_first),
-        ("LARP_THIN_ADAPTIVE_STEAL", experiments.play_adaptive_steal),
-        ("LARP_THIN_TABLE_MASK", experiments.play_table_mask),
-        ("LARP_MIPS_ADAPTIVE_POOL", experiments.play_adaptive_pool),
-        ("LARP_DSTORAGE_REUSE", experiments.play_storage_reuse),
-    ] {
-        if choice != PlaySwitch::Inherit {
-            child.env(key, if choice == PlaySwitch::On { "1" } else { "0" });
-        }
+    // Retired experiments must not remain active through old settings or an
+    // inherited environment after their controls have been removed. Preserve
+    // saved values on disk so reverting to an older launcher remains possible.
+    for key in ["LARP_THIN_LONG_FIRST", "LARP_THIN_ADAPTIVE_STEAL", "LARP_THIN_TABLE_MASK", "LARP_MIPS_ADAPTIVE_POOL", "LARP_DSTORAGE_REUSE"] {
+        child.env(key, "0");
     }
     // The Linux launcher cannot list the displays, so it has no such choice.
     if cfg!(windows)

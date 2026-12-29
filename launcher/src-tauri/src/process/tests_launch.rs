@@ -270,7 +270,7 @@ fn auto_resolution_overrides_only_a_different_console_default() {
 
 #[cfg(windows)]
 #[test]
-fn play_experiments_preserve_inheritance_and_leave_shader_preparation_alone() {
+fn retired_play_experiments_stay_off_and_leave_shader_preparation_alone() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let mut cfg = shader_config(root);
@@ -281,11 +281,11 @@ fn play_experiments_preserve_inheritance_and_leave_shader_preparation_alone() {
     let inherited = command(&cfg, Kind::Play);
     let selected = [
         ("LARP_THIN_THREADS", "5"),
-        ("LARP_THIN_LONG_FIRST", "1"),
+        ("LARP_THIN_LONG_FIRST", "0"),
         ("LARP_THIN_ADAPTIVE_STEAL", "0"),
-        ("LARP_THIN_TABLE_MASK", "1"),
+        ("LARP_THIN_TABLE_MASK", "0"),
         ("LARP_MIPS_ADAPTIVE_POOL", "0"),
-        ("LARP_DSTORAGE_REUSE", "1"),
+        ("LARP_DSTORAGE_REUSE", "0"),
     ];
     cfg.launch = serde_json::from_value(serde_json::json!({
         "prepareMode": "balanced",
@@ -300,8 +300,9 @@ fn play_experiments_preserve_inheritance_and_leave_shader_preparation_alone() {
     let play = command(&cfg, Kind::Play);
     let shaders = command(&cfg, Kind::Shaders);
     for (key, value) in selected {
-        for cmd in [&inherited, &shaders] {
-            assert!(!cmd.get_envs().any(|(name, _)| name.eq_ignore_ascii_case(key)), "{key}");
+        assert!(!shaders.get_envs().any(|(name, _)| name.eq_ignore_ascii_case(key)), "{key}");
+        if key != "LARP_THIN_THREADS" {
+            assert_eq!(child_env(&inherited, key), Some(std::ffi::OsStr::new("0")), "{key}");
         }
         assert_eq!(child_env(&play, key), Some(std::ffi::OsStr::new(value)), "{key}");
     }

@@ -141,14 +141,13 @@ test('the search box advertises all three shortcuts', () => {
   assert.match(s.renderSettings(), /id="setting-search"[^>]*aria-keyshortcuts="\/ Control\+k Control\+f"/)
 })
 
-test('Play experiments offer inherited defaults and independent choices in Advanced', () => {
+test('retired experiments are hidden while translation thread selection remains available', () => {
   const keys = settingsSections(definitions).find(s => s.id === 'advanced').keys
-  for (const key of ['playTranslators', 'playLongFirst', 'playAdaptiveSteal', 'playTableMask', 'playAdaptivePool', 'playStorageReuse']) {
-    assert.ok(keys.includes(key))
-    const field = launchFields.find(f => f.key === key)
-    assert.equal(field.control, 'select')
-    assert.deepEqual(field.choices.map(([id]) => id),
-      key === 'playTranslators' ? ['default', '0', '4', '5', '6'] : ['default', 'on', 'off'])
+  assert.ok(keys.includes('playTranslators'))
+  assert.deepEqual(launchFields.find(f => f.key === 'playTranslators').choices.map(([id]) => id), ['default', '0', '4', '5', '6'])
+  for (const key of ['playLongFirst', 'playAdaptiveSteal', 'playTableMask', 'playAdaptivePool', 'playStorageReuse']) {
+    assert.ok(!keys.includes(key))
+    assert.ok(!launchFields.some(field => field.key === key))
   }
 })
 
