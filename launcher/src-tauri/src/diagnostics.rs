@@ -569,7 +569,7 @@ fn report(
     let mut devices = gpu_lines(hw, Some(&scrub));
     devices.extend(memory_lines(hw, Some(&scrub)));
     let mut text = format!(
-        "VODKA diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
+        "CAIPIRINHA diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
          OS: {}\n{}\nLogical cores: {}\n",
         build.as_deref().unwrap_or(UNKNOWN),
         scrub.line(&hw.os),

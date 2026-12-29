@@ -185,7 +185,7 @@ test('PNG report uses its translated heading and finite chart coordinates for in
   const canvas = { getContext: () => ctx, toBlob: done => done({}) }
   const { renderReport, fpsAt } = load('pages/benchmark/report.ts', {
     Image: class { async decode() {} }, virageIcon: '',
-    Path2D: class { addPath() {} }, document: { createElement: () => canvas },
+    document: { createElement: () => canvas },
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
   }, '({ renderReport, fpsAt })')
   for (const ms of [0, -1, Infinity, NaN, Number.MIN_VALUE]) assert.equal(fpsAt(ms), 0)
@@ -194,6 +194,7 @@ test('PNG report uses its translated heading and finite chart coordinates for in
     title: 'Rapport', credit: 'Avec VIrage', track: 'Atlantic', name: () => 'A', number: String, settings: () => [],
     metrics: ['FPS', 'p95', 'p99'],
   })
+  assert.ok(labels.includes('CAIPIRINHA'))
   assert.ok(labels.includes('Rapport · Atlantic'))
   assert.ok(labels.some(label => label.startsWith('Avec VIrage')))
 })

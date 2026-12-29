@@ -35,7 +35,11 @@ class PackageTests(unittest.TestCase):
         self.base = Path(scratch.name)
         self.portable = self.base / "Windows package"
         self.output = self.base / "vodka-continued-linux-x86_64.tar.gz"
-        self.command = self.base / "package.py"
+        self.command = self.base / "linux/package.py"
+        self.command.parent.mkdir()
+        icon = self.base / "launcher/public/brand/icon.png"
+        icon.parent.mkdir(parents=True)
+        icon.write_bytes(b"launcher icon")
         shutil.copyfile(Path(__file__).resolve().parents[1] / "package.py", self.command)
         for name in FILES:
             file = self.portable / name
@@ -74,6 +78,7 @@ class PackageTests(unittest.TestCase):
     def test_tauri_is_the_only_entry_and_is_byte_exact(self):
         self.package()
         with tarfile.open(self.output) as archive:
+            self.assertEqual(archive.extractfile("vodka/icon.png").read(), b"launcher icon")
             item = archive.getmember("vodka/vodka-continued-launcher")
             self.assertEqual((item.mode, item.uid, item.gid, item.mtime), (0o755, 0, 0, 0))
             self.assertEqual(archive.extractfile(item).read(), self.launcher.read_bytes())
@@ -141,7 +146,7 @@ class PackageTests(unittest.TestCase):
             regular = [member.name for member in archive if member.isfile()]
             self.assertCountEqual(
                 regular,
-                ["vodka/" + name for name in (*FILES, "vodka-continued-launcher")],
+                ["vodka/" + name for name in (*FILES, "vodka-continued-launcher", "icon.png")],
             )
             for item in archive:
                 self.assertEqual((item.uid, item.gid, item.mtime), (0, 0, 0))
@@ -155,6 +160,8 @@ class PackageTests(unittest.TestCase):
                 content = archive.extractfile(item).read()
                 if name.endswith(".sh"):
                     self.assertNotIn(b"\r", content)
+                elif name == "icon.png":
+                    self.assertEqual(content, b"launcher icon")
                 elif name == "vodka-continued-launcher":
                     self.assertEqual(content, self.launcher.read_bytes())
                 else:

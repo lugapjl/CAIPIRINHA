@@ -101,4 +101,4 @@ jobs:
           notes=(--generate-notes)
           if [ -n "$NOTES" ]; then notes=(--notes "$NOTES"); fi
           gh release create "vidra-$version" dist/VIdra-win64.zip dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --title "VIdra $version" --latest "${notes[@]}"
+            --target "$GITHUB_SHA" --title "CAIPIRINHA $version" --latest "${notes[@]}"

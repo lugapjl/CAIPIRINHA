@@ -6,7 +6,7 @@ use crate::text::{self, Face, TextStyle};
 use crate::theme::{Rgb, Theme};
 use crate::{KeyHint, Vram};
 
-/// Square controls match the VIdra interface.
+/// Square controls match the CAIPIRINHA interface.
 const CONTROL_RADIUS: f32 = 0.0;
 const BORDER: f32 = 1.0;
 const WHITE: Rgb = Rgb::hex(0xffffff);
@@ -19,19 +19,38 @@ fn centered(canvas: &mut Canvas, rect: Rect, label: &str, style: TextStyle, colo
     canvas.text(Point::new(x, y), &label, style, colour);
 }
 
-/// The VIdra monogram in the launcher's white and silver.
+/// The launcher's lime, stored as consecutive straight-alpha BGRA levels.
+/// Pre-filtered sizes keep the fine spokes visible without decoding a PNG per frame.
 pub fn logo(canvas: &mut Canvas, at: Point, size: f32) {
-    if !size.is_finite() || size <= 0.0 {
+    const LEVELS: [usize; 7] = [16, 24, 32, 48, 64, 96, 128];
+    const LIME: &[u8] = include_bytes!("lime.bgra");
+
+    let scale = canvas.scale();
+    let diameter = (size * scale).round();
+    if !(1.0..=512.0).contains(&diameter) {
         return;
     }
-    let unit = size / 64.0;
-    let p = |x: f32, y: f32| Point::new(at.x + x * unit, at.y + y * unit);
-    let white = Rgb::hex(0xf1f2f3);
-    let silver = Rgb::hex(0xaeb1b5);
-    canvas.line(&[p(5.0, 10.0), p(21.0, 54.0), p(37.0, 10.0)], (size * 0.105).max(1.5), white);
-    canvas.line(&[p(49.0, 10.0), p(49.0, 54.0)], (size * 0.09).max(1.4), silver);
-    canvas.line(&[p(43.0, 10.0), p(55.0, 10.0)], (size * 0.09).max(1.4), silver);
-    canvas.line(&[p(43.0, 54.0), p(55.0, 54.0)], (size * 0.09).max(1.4), silver);
+    let width = diameter as usize;
+    let mut offset = 0;
+    let mut side = LEVELS[0];
+    for next in LEVELS.into_iter().skip(1) {
+        if side.abs_diff(width) < next.abs_diff(width) {
+            break;
+        }
+        offset += side * side * 4;
+        side = next;
+    }
+    let left = (at.x * scale).round() as i32;
+    let top = (at.y * scale).round() as i32;
+    let sample = |i: usize| (i * side + side / 2) / width;
+    for y in 0..width {
+        let row = offset + sample(y) * side * 4;
+        for x in 0..width {
+            let i = row + sample(x) * 4;
+            let colour = Rgb([LIME[i + 2], LIME[i + 1], LIME[i]]);
+            canvas.blend(left.saturating_add(x as i32), top.saturating_add(y as i32), colour, f32::from(LIME[i + 3]) / 255.0);
+        }
+    }
 }
 
 /// `theme` for what lies on the pills of the evening sky.
@@ -362,6 +381,24 @@ pub fn segment_colour(theme: &Theme, index: usize, count: usize) -> Rgb {
 mod tests {
     use super::*;
     use crate::{Pool, Size};
+
+    #[test]
+    fn lime_preserves_transparent_corners_and_visible_centre_at_both_panel_sizes() {
+        for size in [19.0, 28.0] {
+            for scale in [0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0] {
+                let mut canvas = Canvas::panel(Size::new(size, size), scale, Rgb::default(), 40);
+                logo(&mut canvas, Point::new(0.0, 0.0), size);
+                let picture = canvas.finish(0.0);
+                let w = picture.width as usize;
+                for corner in [0, w - 1, w * (w - 1), w * w - 1] {
+                    assert_eq!(picture.alpha[corner], 102);
+                }
+                let centre = (w / 2) * (w + 1);
+                assert!(picture.alpha[centre] > 200);
+                assert!(picture.pixels[centre][0] > 100);
+            }
+        }
+    }
 
     #[test]
     fn stepper_parts_tile_the_control_even_when_narrow() {

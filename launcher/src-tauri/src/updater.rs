@@ -405,7 +405,7 @@ fn download_verified_zip(
     emit_progress(
         app,
         "downloading",
-        format!("Downloading VIdra v{}…", info.latest_version),
+        format!("Downloading CAIPIRINHA v{}…", info.latest_version),
         0,
         info.asset_size,
     );
@@ -451,7 +451,7 @@ fn download_verified_zip(
             emit_progress(
                 app,
                 "downloading",
-                format!("Downloading VIdra v{}…", info.latest_version),
+                format!("Downloading CAIPIRINHA v{}…", info.latest_version),
                 downloaded,
                 total,
             );
@@ -713,7 +713,7 @@ impl CloseGate {
 
     fn begin_install(&self) -> Result<std::sync::MutexGuard<'_, bool>> {
         let closing = self.0.try_lock().map_err(|_| anyhow!("Another update is in progress"))?;
-        ensure!(!*closing, "VODKA is closing");
+        ensure!(!*closing, "CAIPIRINHA is closing");
         Ok(closing)
     }
 }
@@ -752,14 +752,14 @@ impl UpdateTarget<'_> {
                     self.selected.file_name().is_some_and(|name| {
                         name.eq_ignore_ascii_case("vodka-continued.exe") || name.eq_ignore_ascii_case("larp.exe")
                     }),
-                    "Select the VODKA executable (vodka-continued.exe)"
+                    "Select the CAIPIRINHA executable (vodka-continued.exe)"
                 );
                 crate::config::validate_path("larpExe", self.selected)?;
                 self.selected
             };
             exe.parent()
                 .filter(|dir| dir.is_absolute() && dir.is_dir())
-                .context("Could not determine VODKA install directory")?
+                .context("Could not determine CAIPIRINHA install directory")?
                 .to_owned()
         };
         Ok(dir.canonicalize()?)
@@ -775,7 +775,7 @@ impl UpdateTarget<'_> {
         // A junction may now resolve to a different, equally valid install.
         ensure!(
             self.root()? == original_root,
-            "Could not determine VODKA install directory"
+            "Could not determine CAIPIRINHA install directory"
         );
         // A different user's portable launcher can share either directory.
         // Hold both locks through replacement, restart and any rollback.
@@ -797,7 +797,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         None => check()?,
     };
     if version.is_none() && !info.update_available {
-        bail!("VIdra v{} is already up to date", info.current_version);
+        bail!("CAIPIRINHA v{} is already up to date", info.current_version);
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
@@ -821,7 +821,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     emit_progress(
         app,
         "installing",
-        format!("Installing VIdra v{}…", info.latest_version),
+        format!("Installing CAIPIRINHA v{}…", info.latest_version),
         0,
         None,
     );
@@ -831,7 +831,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         emit_progress(
             app,
             "restarting",
-            format!("Installed VIdra v{} - restarting...", info.latest_version),
+            format!("Installed CAIPIRINHA v{} - restarting...", info.latest_version),
             0,
             None,
         );

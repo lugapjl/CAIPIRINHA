@@ -1,4 +1,6 @@
-# VIdra — próximo release (rascunho)
+# CAIPIRINHA — próximo release (rascunho)
+
+Esta versão atualiza o nome e a logo visíveis do launcher, dos executáveis, atalhos e overlays. Os nomes internos continuam iguais para preservar compatibilidade.
 
 > **Ainda não publicado.** Esta é uma preparação baseada na `main` desde a tag `vidra-1.0.5`. A versão, a revisão visual, a compilação e a validação do pacote permanecem pendentes.
 

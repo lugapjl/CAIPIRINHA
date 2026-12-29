@@ -1,4 +1,4 @@
-# VIdra 1.0.5 | Comparação A, B e C
+# CAIPIRINHA 1.0.5 | Comparação A, B e C
 
 **A versão nova ainda não demonstrou ganho.** O teste de 64 MiB ficou pendente. Em C, o arquivo `victory.log` registrou `read_return_limit_mb=128` inclusive nas leituras de pressão crítica.
 

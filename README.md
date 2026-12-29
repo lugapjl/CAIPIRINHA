@@ -1,4 +1,4 @@
-# VIdra
+# CAIPIRINHA
 
 > **Release preparation:** The next release is not yet published. The refreshed launcher and overlay layout are present for further visual review. Additional runtime experiments remain on the development branch. Benchmark evidence does not establish a general FPS improvement.
 
@@ -6,9 +6,9 @@
 
 > The advanced settings still contain experimental Play options. Existing saved selections may affect the game even though benchmark experiment controls are hidden. Leave those settings at their defaults unless deliberately testing; their removal needs a migration that handles existing configurations safely.
 
-VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
+CAIPIRINHA is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
 
-VIdra is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
+CAIPIRINHA is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
 
 > [!IMPORTANT]
 > The upstream results below are from one RTX 4070 SUPER PC. The local VIdra baseline is from one Ryzen 5 5500 / RTX 2060 12 GB PC. Neither result predicts performance on other hardware. Back up your saves before you try it, and see [Good to know](#good-to-know).
@@ -47,7 +47,7 @@ Upstream Vodka Continued 1.0.0 on RTX 4070 SUPER (12 GB, driver 621.47), Ryzen 9
 
 Each figure is the median of three runs after a warm-up. The three averages for the whole track were 42.3, 42.2 and 42.0 FPS. The 1% low is 1000 divided by the mean of the slowest 1% of frame times in milliseconds. In 22 minutes of measured flight, 26 frames took longer than 50 ms and 2 longer than 100 ms, most of them in Fast Drive. This is one PC. It is not a comparison with the original.
 
-### Local VIdra baseline: Ryzen 5 5500 and RTX 2060 12 GB
+### Local CAIPIRINHA baseline: Ryzen 5 5500 and RTX 2060 12 GB
 
 These are the user's VIdra 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at 1920×1080 on Series S with the Atlantic Coast route. Each mode has one warm-up and three measured runs. Frame generation was off. The game reported DLSS Balanced or Ultra Performance; other game settings were held to the captured profile. These are baseline results from before the next code changes, not a measurement of a performance improvement.
 

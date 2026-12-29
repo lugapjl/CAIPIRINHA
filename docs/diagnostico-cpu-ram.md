@@ -1,4 +1,4 @@
-# VIdra | Diagnóstico de CPU e RAM
+# CAIPIRINHA | Diagnóstico de CPU e RAM
 
 **Prioridade** — investigar o tempo gasto para concluir comandos gráficos e reduzir a retenção de memória quando o Windows tem pouca RAM disponível. A captura é anterior às mudanças. Ainda não há ganho medido.
 
@@ -24,7 +24,7 @@ O runtime devolveu cerca de 936 MiB em blocos de leitura ao longo de aproximadam
 
 ## Como comparar
 
-1. Guarde a versão anterior. Compile a nova pelo menu 3 do VIdra Manager e extraia o pacote em outra pasta. Confirme a versão do runtime pelo identificador de build no log.
+1. Guarde a versão anterior. Compile a nova pelo menu 3 do CAIPIRINHA Manager e extraia o pacote em outra pasta. Confirme a versão do runtime pelo identificador de build no log.
 2. Compare **A** (versão anterior), **B** (nova, padrão) e **C** (nova, limite de 64 MiB). Feche o launcher entre sessões. Para C, abra o PowerShell na pasta do pacote e execute em uma janela nova.
 
    ```powershell

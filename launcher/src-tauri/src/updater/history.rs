@@ -33,7 +33,7 @@ fn rollback_version(tag: &str) -> Result<SemVer> {
 }
 
 fn older_release(tag: &str, current: &str) -> Result<SemVer> {
-    let version = stable(tag).context("Choose a VIdra release")?;
+    let version = stable(tag).context("Choose a CAIPIRINHA release")?;
     ensure!(
         version >= parse_semver(FIRST_RELEASE).unwrap()
             && version < parse_semver(current).context("Invalid launcher version")?,
@@ -180,7 +180,7 @@ pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
 // The checksum authenticates the ZIP against the release metadata. Check the
 // actual payload as well to catch mislabelled or mixed release artifacts.
 pub(super) fn build_stamp(exe: &[u8]) -> Result<&[u8]> {
-    ensure!(exe.starts_with(b"MZ"), "Not a VODKA executable");
+    ensure!(exe.starts_with(b"MZ"), "Not a CAIPIRINHA executable");
     let mut stamp = None;
     for (offset, _) in exe.iter().enumerate().filter(|(_, b)| **b == b'V') {
         let Some(id) = exe[offset..]
@@ -196,12 +196,12 @@ pub(super) fn build_stamp(exe: &[u8]) -> Result<&[u8]> {
         {
             ensure!(
                 stamp.is_none_or(|prev| prev == id),
-                "Conflicting VODKA build IDs"
+                "Conflicting CAIPIRINHA build IDs"
             );
             stamp = Some(id);
         }
     }
-    stamp.context("Missing VODKA build ID")
+    stamp.context("Missing CAIPIRINHA build ID")
 }
 
 // A suffix alone does not prove this is a self-update artifact. The runner
@@ -242,7 +242,7 @@ pub(super) fn verify_release(version: &str, launcher: &[u8]) -> Result<()> {
     let mark = format!("VODKA-CONTINUED-RELEASE:{version};");
     ensure!(
         launcher.windows(mark.len()).any(|bytes| bytes == mark.as_bytes()),
-        "The download is not VIdra v{version}"
+        "The download is not CAIPIRINHA v{version}"
     );
     Ok(())
 }

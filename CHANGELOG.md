@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — preparation
+## Unreleased — CAIPIRINHA preparation
+
+- Updated the launcher, executable icons, desktop shortcuts and in-game overlays to the CAIPIRINHA identity. Internal executable names, save paths and update identifiers remain compatible.
 
 Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and streaming telemetry; opt-in runtime and benchmark experiments; benchmark run planning and comparison; documentation of benchmark limitations; and open-source contribution, security and project-lineage guidance. Performance improvements have not been established across comparable runs. Experimental switches are not recommendations for general use.
 
@@ -10,7 +12,7 @@ Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and stre
 - Documented the CPU/RAM investigation, Atlantic benchmark procedure and A/B/C comparison. The comparison did not demonstrate a reliable performance improvement.
 - Added security and contribution guidance and clarified the VODKA → VODKA Continued → LARP lineage. Updated ignore rules for generated files and local benchmark output.
 - Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
-- Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
+- Translate legacy native messages using the matching CAIPIRINHA catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
 - Localize missing shader-pack errors for both the old archive name and `VIdra-win64.zip`, preserving the reported folder path.
 - Improved text contrast at the end of the default theme's accent gradient.
 - Added the Aero Dark launcher and overlay refresh, home navigation shortcuts and graphics status links, localized time-of-day greetings, and the caipirinha illustration. The final appearance remains subject to visual review.

@@ -29,10 +29,10 @@ export const pathFields: PathFieldMeta[] = [
   },
   {
     key: 'larpExe',
-    label: 'VIdra core',
-    shortLabel: 'VIdra core',
+    label: 'CAIPIRINHA core',
+    shortLabel: 'CAIPIRINHA core',
     ext: 'exe',
-    help: 'Path to the VIdra core',
+    help: 'Path to the CAIPIRINHA core',
   },
   {
     key: 'dataDir',

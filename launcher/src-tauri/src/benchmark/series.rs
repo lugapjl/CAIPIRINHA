@@ -204,7 +204,7 @@ impl Series {
             "Série incompleta"
         };
         let mut doc = format!(
-            "# VIdra | {track}\n\n**{status}** · {} repetições por configuração · {} tentativas incluindo aquecimentos\n\n",
+            "# CAIPIRINHA | {track}\n\n**{status}** · {} repetições por configuração · {} tentativas incluindo aquecimentos\n\n",
             self.repeats,
             self.attempts.len()
         );

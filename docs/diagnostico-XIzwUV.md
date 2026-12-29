@@ -1,4 +1,4 @@
-# VIdra 1.0.5 | Atlantic · XIzwUV
+# CAIPIRINHA 1.0.5 | Atlantic · XIzwUV
 
 **Prioridade para o próximo teste** — medir o efeito de reduzir de seis para cinco as threads de tradução. O tempo gasto priorizando os lotes foi pequeno. A maior parte do tempo dos envios lentos foi de espera.
 

@@ -82,7 +82,7 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
     );
     ensure!(
         !installed_vodka_exe || launcher_bytes.is_some(),
-        "Downloaded VODKA release is missing vodka-continued-launcher.exe"
+        "Downloaded CAIPIRINHA release is missing vodka-continued-launcher.exe"
     );
 
     // Replace vodka-continued.exe first so if an external game process holds a lock we abort cleanly
@@ -97,7 +97,7 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
     if let Some(tag) = rollback {
         ensure!(
             installed_vodka_exe && !paths.contains("larp.exe"),
-            "This release predates paired VODKA builds"
+            "This release predates paired CAIPIRINHA builds"
         );
         let launcher = launcher_bytes
             .as_deref()
@@ -304,7 +304,7 @@ impl<'a> Journal<'a> {
             let path = append_suffix(dest, ".old");
             ensure!(
                 metadata(&path)?.is_none(),
-                "A launcher backup already exists at {}. Close all VODKA windows, wait for the old launcher to exit, then reopen VODKA and retry.",
+                "A launcher backup already exists at {}. Close all CAIPIRINHA windows, wait for the old launcher to exit, then reopen CAIPIRINHA and retry.",
                 path.display()
             );
             path
@@ -425,7 +425,7 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
     ensure!(
         core.file_name()
             .is_some_and(|n| n.eq_ignore_ascii_case("vodka-continued.exe")),
-        "Select the VODKA executable (vodka-continued.exe)"
+        "Select the CAIPIRINHA executable (vodka-continued.exe)"
     );
     crate::config::validate_path("larpExe", &core)?;
     let file = base.join("launcher-config.json");
@@ -435,7 +435,7 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
         // to first-run paths, potentially selecting the wrong game saves.
         ensure!(
             !bytes.starts_with(b"\xef\xbb\xbf"),
-            "Older launchers cannot read this configuration. Change and save a launcher setting, reopen VODKA, then retry the rollback."
+            "Older launchers cannot read this configuration. Change and save a launcher setting, reopen CAIPIRINHA, then retry the rollback."
         );
         let cfg: Config = serde_json::from_slice(&bytes)
             .with_context(|| format!("Reading {}", file.display()))?;
@@ -452,9 +452,9 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
     };
     ensure!(
         expected.is_absolute() && expected.canonicalize().ok() == Some(core.canonicalize()?),
-        "The VODKA path changed. Reopen the launcher before rolling back."
+        "The CAIPIRINHA path changed. Reopen the launcher before rolling back."
     );
-    Ok(core.parent().context("Missing VODKA directory")?.to_owned())
+    Ok(core.parent().context("Missing CAIPIRINHA directory")?.to_owned())
 }
 
 pub(super) fn apply(
@@ -555,7 +555,7 @@ mod tests {
         .unwrap();
         fs::write(&file, &before).unwrap();
         let err = rollback_root(base, &current, &chosen).unwrap_err();
-        assert!(err.to_string().contains("reopen VODKA"));
+        assert!(err.to_string().contains("reopen CAIPIRINHA"));
         assert_eq!(fs::read(&file).unwrap(), before);
         let before = &before[3..];
         fs::write(&file, before).unwrap();
@@ -826,7 +826,7 @@ mod tests {
             assert_eq!(old.exists(), blocked);
             if blocked {
                 assert_eq!(fs::read(&old).unwrap(), b"previous");
-                assert!(error.unwrap_err().to_string().contains("reopen VODKA"));
+                assert!(error.unwrap_err().to_string().contains("reopen CAIPIRINHA"));
             }
             for name in original {
                 assert_eq!(fs::read(root.join(name)).unwrap(), name.as_bytes());

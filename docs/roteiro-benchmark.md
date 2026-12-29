@@ -1,4 +1,4 @@
-# VIdra | Comparação de CPU, RAM e streaming
+# CAIPIRINHA | Comparação de CPU, RAM e streaming
 
 Use a mesma compilação para todas as séries. A opção **3** do `VIdra-Manager.bat` gera o launcher e o runtime juntos. Extraia o pacote em uma pasta limpa, separada da instalação atual. Os ajustes na tela de benchmark só se aplicam às execuções iniciadas por ela.
 

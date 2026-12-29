@@ -20,7 +20,7 @@
 }
 .home-view .scene::after { background: linear-gradient(transparent 20%, var(--night) 100%); }
 .home-view .scene { background-image: linear-gradient(90deg, var(--night), rgba(12, 13, 15, .38) 70%), url('./caipirinha.png'); background-repeat: no-repeat; background-size: cover, auto 105%; background-position: center, 77% 40%; }
-.home-greeting { position: absolute; z-index: 2; top: 16%; left: var(--gutter); width: min(40%, 440px); display: grid; gap: 10px; pointer-events: none; }
+.home-greeting { position: absolute; z-index: 2; top: 16%; inset-inline-start: var(--gutter); width: min(40%, 440px); display: grid; gap: 10px; pointer-events: none; }
 .home-greeting strong { color: var(--fg); font-size: clamp(23px, 3vw, 42px); line-height: 1.15; overflow-wrap: anywhere; }
 .home-greeting span { color: var(--fg-muted); font-size: clamp(14px, 1.3vw, 18px); line-height: 1.45; }
 .home-shortcuts {
@@ -119,4 +119,47 @@
 .app-frame :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+
+/* Subtle depth and feedback, keeping the existing rectangular silhouette. */
+.app-frame .top {
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--day) 8%, transparent);
+}
+.app-frame .top .nv:not([aria-selected='true']):hover {
+  color: var(--day);
+  background: color-mix(in srgb, var(--day) 6%, transparent);
+}
+.app-frame .hub-link:hover {
+  border-color: color-mix(in srgb, var(--day) 45%, transparent);
+  background: color-mix(in srgb, var(--day) 7%, transparent);
+}
+.home-greeting strong { letter-spacing: -.025em; }
+.home-greeting span { max-width: 38ch; text-wrap: balance; }
+.home-shortcuts button {
+  box-shadow: inset 0 1px color-mix(in srgb, var(--fg) 5%, transparent);
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.home-shortcuts button:hover {
+  box-shadow: inset 0 1px color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.home-shortcuts button:active { background: var(--bg-elevated); }
+.home-shortcuts button:focus-visible { outline-offset: 3px; }
+.home-facts > div { padding-block: 2px; }
+.home-fact-link { overflow-wrap: anywhere; }
+.app-frame .card-head { gap: 8px 16px; }
+.app-frame .bench-page .card > .card-head { padding-inline: 18px; }
+.app-frame .bench-toggle:hover .bench-variant-name { color: var(--accent); }
+.app-frame #settings-content .setting-row.focused {
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
+}
+.app-frame :is(.btn, .seg-btn, .home-fact-link):not(:disabled) {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+@media (max-height: 700px) {
+  .home-greeting { top: 10%; gap: 5px; }
+  .home-greeting strong { font-size: clamp(22px, 2.6vw, 34px); }
+  .home-greeting span { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-frame :is(.btn, .seg-btn, .home-fact-link, .home-shortcuts button) { transition: none; }
 }
