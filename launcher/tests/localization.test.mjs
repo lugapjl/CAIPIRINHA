@@ -749,7 +749,7 @@ test('the shared shell keeps preparation results and cancellation available duri
 
 test('shader replacements folder help and bundled-folder notice are translated in all 14 locales', async () => {
   const field = pathFields.find(field => field.key === 'shaderReplace')
-  const keys = [field.help, 'This is VODKA’s bundled shader folder, already used when the setting is blank. The setting stays blank.']
+  const keys = [field.help, 'This is VIdra’s bundled shader folder, already used when the setting is blank. The setting stays blank.']
   assert.ok(read('../src/paths.ts').includes(keys[1]))
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
@@ -824,7 +824,7 @@ test('shader preparation modes are available in Advanced and use translated labe
     const labels = field.choices.map(([, label]) => catalog[label])
     assert.ok(labels.every(label => label?.trim()), code)
     assert.equal(new Set(labels).size, 3, code)
-    assert.ok(catalog['Balanced requires a newer VODKA core. Update or choose Fast or Full.']?.includes('VODKA'), code)
+    assert.ok(catalog['Balanced requires a newer VIdra core. Update or choose Fast or Full.']?.includes('VIdra'), code)
   }
 })
 
@@ -1777,7 +1777,7 @@ test('profile labels, dialogs and errors use all 14 catalogs and keep stable opt
       'The VODKA executable needs a parent directory',
     ]) {
       if (code !== 'en') assert.notEqual(t(message), message, code)
-      assert.match(t(message), /VODKA/)
+      assert.match(t(message), /VIdra|VODKA/)
     }
     const error = state.profileError('profile-field:' + JSON.stringify([
       'invalid', 'settings.crowd_density', '"55%"', '"50%", "65%"',
@@ -1821,9 +1821,9 @@ test('update progress names a fork version, which has a space, in every language
       await setLanguage(code)
       for (const [sent, key] of [
         ['Fetching checksums for v1.2.1…', 'Fetching checksums for v{0}…'],
-        ['Downloading Vodka Continued v1.2.1…', 'Downloading Vodka Continued v{0}…'],
-        ['Installing Vodka Continued v1.2.1…', 'Installing Vodka Continued v{0}…'],
-        ['Installed v1.2.1 - restarting VODKA...', 'Updated to v{0} — restarting VODKA…'],
+        ['Downloading VIdra v1.2.1…', 'Downloading VIdra v{0}…'],
+        ['Installing VIdra v1.2.1…', 'Installing VIdra v{0}…'],
+        ['Installed VIdra v1.2.1 - restarting...', 'Updated to v{0} — restarting VIdra…'],
       ]) assert.equal(backendText(sent), t(key, '1.2.1'), code)
     }
   } finally { await setLanguage('en') }
