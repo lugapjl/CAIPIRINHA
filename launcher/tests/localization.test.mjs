@@ -1641,6 +1641,7 @@ test('Play: the missing shader-replace launch error is localized and keeps its p
     await setLanguage(code, null)
     assert.notEqual(backendText(message), message, code + ' shows the English backend text')
     assert.equal(backendText(message), t(key) + ' (' + path + ')', code)
+    assert.equal(backendText(message.replace('VIdra-win64.zip', 'vodka-continued-win64.zip')), t(key) + ' (' + path + ')', code)
   }
 })
 
