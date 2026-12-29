@@ -1459,7 +1459,8 @@ test('catalogs cover launcher controls, messages and runtime descriptions', asyn
   const tokens = text => (text.match(/\{\d+\}|<\/?[a-z]+>/gi) ?? []).sort()
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
-    assert.deepEqual(required.filter(key => !Object.hasOwn(catalog, key) || !catalog[key].trim()), [], code)
+    // Match the runtime's fallback for native strings that still use VODKA.
+    assert.deepEqual(required.filter(key => !(catalog[key] ?? catalog[key.replace(/\bVODKA\b/g, 'VIdra')])?.trim()), [], code)
     assert.equal(catalog.VODKA, 'VODKA', code)
     // The original project's site and community are gone. Nothing may send players there.
     assert.doesNotMatch(JSON.stringify(catalog), /fluxer|ko-?fi|(?<!git\.)vodka\.build/i, code)
