@@ -11,7 +11,7 @@ CAIPIRINHA is an open-source continuation of the original VODKA project. It uses
 CAIPIRINHA is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
 
 > [!IMPORTANT]
-> The upstream results below are from one RTX 4070 SUPER PC. The local VIdra baseline is from one Ryzen 5 5500 / RTX 2060 12 GB PC. Neither result predicts performance on other hardware. Back up your saves before you try it, and see [Good to know](#good-to-know).
+> The local CAIPIRINHA baseline is from one Ryzen 5 5500 / RTX 2060 12 GB PC. It does not predict performance on other hardware. Back up your saves before you try it, and see [Good to know](#good-to-know).
 
 **[VIdra downloads](https://github.com/luisgabriel-eng/VIdra/releases)** · **[VIdra issue tracker](https://github.com/luisgabriel-eng/VIdra/issues)** · **[Guide to settings, HDR, mods and Linux](docs/vodka-guide.md)**
 
@@ -33,23 +33,9 @@ The main goals are:
 
 Measured with [VIrage](https://github.com/VIrage-bench/VIrage) 0.7.3, which flies the same fixed routes on every PC. You can run it too: **System → Benchmark** in the launcher, with **VIrage Reference**, three repeats, a warm-up run and the uncapped frame rate.
 
-Upstream Vodka Continued 1.0.0 on RTX 4070 SUPER (12 GB, driver 621.47), Ryzen 9 7900X3D, 32 GB RAM, Windows 11 at 2560×1440, Series X, DLSS Quality, **Neural Rendering on**, Reflex and Frame Warp on. Frame generation and the frame rate limit are off, so these are rendered frames only. These figures do not measure the VIdra launcher or the user's hardware.
-
-| Route | Average FPS | 1% low |
-| --- | ---: | ---: |
-| Abismo Key Road | 47.2 | 37.9 |
-| Vice City Downtown | 43.6 | 33.6 |
-| Atlantic Coast | 40.6 | 31.6 |
-| Port Gellhorn Road | 43.9 | 36.9 |
-| Jason's House | 43.6 | 32.0 |
-| Fast Drive (220 km/h) | 39.6 | 27.9 |
-| **Whole track** | **42.2** | **29.8** |
-
-Each figure is the median of three runs after a warm-up. The three averages for the whole track were 42.3, 42.2 and 42.0 FPS. The 1% low is 1000 divided by the mean of the slowest 1% of frame times in milliseconds. In 22 minutes of measured flight, 26 frames took longer than 50 ms and 2 longer than 100 ms, most of them in Fast Drive. This is one PC. It is not a comparison with the original.
-
 ### Local CAIPIRINHA baseline: Ryzen 5 5500 and RTX 2060 12 GB
 
-These are the user's VIdra 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at 1920×1080 on Series S with the Atlantic Coast route. Each mode has one warm-up and three measured runs. Frame generation was off. The game reported DLSS Balanced or Ultra Performance; other game settings were held to the captured profile. These are baseline results from before the next code changes, not a measurement of a performance improvement.
+These are the user's CAIPIRINHA 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at 1920×1080 on Series S with the Atlantic Coast route. Each mode has one warm-up and three measured runs. Frame generation was off. The game reported DLSS Balanced or Ultra Performance; other game settings were held to the captured profile. These are baseline results from before the next code changes, not a measurement of a performance improvement.
 
 | DLSS mode | Average FPS | Average frame time p50 | Average p95 | Average p99 |
 | --- | ---: | ---: | ---: | ---: |
