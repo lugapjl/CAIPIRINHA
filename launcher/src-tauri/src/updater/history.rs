@@ -391,7 +391,7 @@ mod tests {
         for nullable in [false, true] {
             let mut json = serde_json::json!({
                 "tag_name":"vidra-1.2.0", "draft":false, "prerelease":false,
-                "html_url":"https://github.com/luisgabriel-eng/VIdra/releases/tag/vidra-1.2.0"
+                "html_url":"https://github.com/lugapjl/CAIPIRINHA/releases/tag/vidra-1.2.0"
             });
             if nullable {
                 json["name"] = serde_json::Value::Null;

@@ -39,8 +39,8 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
 
 const RELEASE_API_HOST: &str = "api.github.com";
 const RELEASE_HOST: &str = "github.com";
-const RELEASE_API: &str = "https://api.github.com/repos/luisgabriel-eng/VIdra/releases";
-const RELEASE_PAGE: &str = "https://github.com/luisgabriel-eng/VIdra/releases";
+const RELEASE_API: &str = "https://api.github.com/repos/lugapjl/CAIPIRINHA/releases";
+const RELEASE_PAGE: &str = "https://github.com/lugapjl/CAIPIRINHA/releases";
 const RELEASE_ASSET_HOST: &str = "release-assets.githubusercontent.com";
 pub const ASSET_NAME: &str = "VIdra-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
@@ -243,7 +243,7 @@ fn is_github_asset_url(url: &Url) -> bool {
     if !secure_host(url, RELEASE_HOST) {
         return false;
     }
-    let Some(path) = url.path().strip_prefix("/luisgabriel-eng/VIdra/releases/download/") else {
+    let Some(path) = url.path().strip_prefix("/lugapjl/CAIPIRINHA/releases/download/") else {
         return false;
     };
     let Some((tag, name)) = path.split_once('/') else {
@@ -864,7 +864,7 @@ mod tests {
         assert!(!allowed_redirect(&[url(RELEASE_API)], &redirect));
         assert!(!allowed_redirect(&[url(&asset)], &url("https://release-assets.githubusercontent.com/file")));
         assert!(!allowed_update_url("https://github.com/other/repo/releases/download/vidra-1.2.1/SHA256SUMS.txt"));
-        assert!(!allowed_update_url("https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/other.zip"));
+        assert!(!allowed_update_url("https://github.com/lugapjl/CAIPIRINHA/releases/download/vidra-1.2.1/other.zip"));
     }
 
     #[test]
@@ -1617,10 +1617,11 @@ mod tests {
         }
         for target in [
             "https://github.com/other/repo/releases/download/vidra-1.2.1/SHA256SUMS.txt",
-            "https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/other.zip",
-            "https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/SHA256SUMS.txt/extra",
-            "https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/SHA256SUMS.txt?other=1",
-            "http://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/SHA256SUMS.txt",
+            "https://github.com/luisgabriel-eng/VIdra/releases/download/vidra-1.2.1/SHA256SUMS.txt",
+            "https://github.com/lugapjl/CAIPIRINHA/releases/download/vidra-1.2.1/other.zip",
+            "https://github.com/lugapjl/CAIPIRINHA/releases/download/vidra-1.2.1/SHA256SUMS.txt/extra",
+            "https://github.com/lugapjl/CAIPIRINHA/releases/download/vidra-1.2.1/SHA256SUMS.txt?other=1",
+            "http://github.com/lugapjl/CAIPIRINHA/releases/download/vidra-1.2.1/SHA256SUMS.txt",
         ] {
             assert!(!allowed_update_url(target), "{target}");
         }
@@ -1630,7 +1631,7 @@ mod tests {
     fn release_asset_redirect_cannot_use_the_old_project_or_metadata_endpoint() {
         let attachment = url("https://release-assets.githubusercontent.com/file?token=ok");
         for original in [
-            "https://api.github.com/repos/luisgabriel-eng/VIdra/releases/latest",
+            "https://api.github.com/repos/lugapjl/CAIPIRINHA/releases/latest",
             "https://github.com/ClemEsBot1/vodka-continued/releases/download/vidra-1.2.1/SHA256SUMS.txt",
         ] {
             assert!(!allowed_redirect(&[url(original)], &attachment));

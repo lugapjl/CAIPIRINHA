@@ -766,8 +766,8 @@ async fn install_update(
 /// Pages the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("sdk-license", "https://learn.microsoft.com/legal/windows-sdk/license"),
-    ("project", "https://github.com/luisgabriel-eng/VIdra"),
-    ("releases", "https://github.com/luisgabriel-eng/VIdra/releases"),
+    ("project", "https://github.com/lugapjl/CAIPIRINHA"),
+    ("releases", "https://github.com/lugapjl/CAIPIRINHA/releases"),
     ("report-issue", diagnostics::ISSUE_URL),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     ("virage", "https://github.com/VIrage-bench/VIrage"),
