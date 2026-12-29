@@ -17,6 +17,7 @@ import { bindingConflicts } from '../src/pages/settings/bindings.ts'
 import { settingCopy } from '../src/pages/settings/copy.ts'
 import { ShaderStats } from '../src/shaderStats.ts'
 
+
 // Resolve the extensionless imports that Vite normally handles.
 registerHooks({
   resolve(specifier, context, next) {
@@ -29,6 +30,14 @@ const { esc, renderChoices, renderSwitch } = await import('../src/ui.ts')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const languages = LAUNCHER_LANGUAGES.map(([code]) => code).filter(code => !['en', 'auto'].includes(code))
 globalThis.document = { documentElement: {} }
+
+test('legacy native messages use a matching VIdra translation without changing unknown text', async () => {
+  await setLanguage('pt-BR', null)
+  assert.equal(t('NVIDIA shader cache for VODKA'), t('NVIDIA shader cache for VIdra'))
+  assert.equal(t('Unknown VODKA message'), 'Unknown VODKA message')
+  await setLanguage('en', null)
+  assert.equal(t('NVIDIA shader cache for VODKA'), 'NVIDIA shader cache for VODKA')
+})
 
 test('the RTSS crash notice uses the translated Play card text', async () => {
   const lines = [
