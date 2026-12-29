@@ -4,6 +4,11 @@
 
 Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and streaming telemetry; opt-in runtime and benchmark experiments; benchmark run planning and comparison; documentation of benchmark limitations; and open-source contribution, security and project-lineage guidance. Performance improvements have not been established across comparable runs. Experimental switches are not recommendations for general use.
 
+- Added optional experiments involving command-list batching and scheduling, descriptor checks, pressure-aware memory retention and streaming-buffer reuse. They remain unproven and are not presented as native FPS gains.
+- Added telemetry for CPU and thread activity, render and translation work, memory pressure, cache behavior, resource streaming and frame-time stalls. Some measurements are estimates and cannot independently identify a bottleneck.
+- Expanded benchmark planning and stored results with graphics variants, warm-up and repetitions, metadata, reports and exclusion of unsuitable runs. The benchmark history remains available after hiding experimental controls.
+- Documented the CPU/RAM investigation, Atlantic benchmark procedure and A/B/C comparison. The comparison did not demonstrate a reliable performance improvement.
+- Added security and contribution guidance and clarified the VODKA → VODKA Continued → LARP lineage. Updated ignore rules for generated files and local benchmark output.
 - Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
 - Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
 - Localize missing shader-pack errors for both the old archive name and `VIdra-win64.zip`, preserving the reported folder path.
