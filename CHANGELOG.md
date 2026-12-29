@@ -6,6 +6,7 @@ Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and stre
 
 - Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
 - Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
+- Improved text contrast at the end of the default theme's accent gradient.
 - Release validation remains incomplete: after updating outdated branding expectations and adding the legacy-message fallback, the full launcher frontend test suite still has failures. A benchmark runner cleanup error involving a locked `virage.dll` is also unresolved.
 
 Additional launcher and overlay visual work, descriptor diagnostics and cleanup are being reviewed on the development branch and are not part of this branch yet. No new release or version number has been published.
