@@ -4,6 +4,8 @@
 
 Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and streaming telemetry; opt-in runtime and benchmark experiments; benchmark run planning and comparison; documentation of benchmark limitations; and open-source contribution, security and project-lineage guidance. Performance improvements have not been established across comparable runs. Experimental switches are not recommendations for general use.
 
+- Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
+
 Additional launcher and overlay visual work, descriptor diagnostics and cleanup are being reviewed on the development branch and are not part of this branch yet. No new release or version number has been published.
 
 ## 1.0.5 - VIdra 1.0.5

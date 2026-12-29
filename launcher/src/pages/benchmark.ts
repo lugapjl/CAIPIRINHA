@@ -329,11 +329,6 @@ function renderOptions(disabled: boolean): string {
       </div>
       ${switchRow('warmup', 'Warm-up run', page.warmup, disabled)}
       ${switchRow('uncapped', 'Uncapped frame rate', page.uncapped, disabled)}
-      ${switchRow('compareExperiments', 'Compare experiments automatically', page.compareExperiments, disabled || page.traceCpu || page.variants.length > 0)}
-      ${page.compareExperiments
-        ? `<p class="setting-desc">${tx('The control and each selected experiment run separately in rotating order. Planned runs including warm-ups: {0}.', (experimentCount() + 1) * (page.repeats + Number(page.warmup)))}</p>
-           <p class="setting-desc">${tx('One retry per Windows counter timeout. Open the latest run for Comparacao.md.')}</p>`
-        : page.traceCpu || page.variants.length ? `<p class="setting-desc">${tx('Automatic comparison requires tracing off and no graphics variants.')}</p>` : ''}
       <div class="setting-row">
         <label class="setting-label" for="bench-translators">${tx('Command translation threads')}</label>
         <div class="select-wrap">
@@ -343,13 +338,6 @@ function renderOptions(disabled: boolean): string {
           <span class="select-chevron">${icons.chevron}</span>
         </div>
       </div>
-      ${switchRow('longFirst', 'CPU · start translating long command lists earlier', page.longFirst, disabled)}
-      ${switchRow('tableMask', 'CPU · skip unused descriptor slots', page.tableMask, disabled)}
-      ${switchRow('adaptiveSteal', 'CPU · translate short tasks while workers wake up', page.adaptiveSteal, disabled)}
-      ${switchRow('smallBatch', 'CPU experiment · small command batches', page.smallBatch, disabled)}
-      ${switchRow('adaptivePool', 'RAM · release idle buffers under critical pressure', page.adaptivePool, disabled)}
-      ${switchRow('lowMemory', 'RAM experiment · 64 MiB cache under critical pressure', page.lowMemory, disabled)}
-      ${switchRow('storageReuse', 'Streaming · reuse decompression buffers', page.storageReuse, disabled)}
       ${switchRow('traceCpu', 'Trace CPU threads and slow submissions', page.traceCpu, disabled || page.compareExperiments)}
       ${page.traceCpu ? `<p class="setting-desc">${tx('CPU tracing is for diagnosis only.')}</p>` : ''}
       <p class="setting-desc">${tx('Frame generation is always off: VIrage measures rendered frames only.')}</p>
