@@ -35,34 +35,34 @@ Measured with [VIrage](https://github.com/VIrage-bench/VIrage) 0.7.3, which flie
 
 ### Local CAIPIRINHA baseline · Ryzen 5 5500 · RTX 2060 12 GB
 
-Os dois blocos abaixo usam o mesmo computador, Windows 11 e 16 GB de RAM. Eles ficam separados por perfil de console, mas seguem o mesmo formato para facilitar a comparação. Frame generation ficou desligado.
+The two sections below use the same computer, Windows 11 and 16 GB of RAM. They are separated by console profile but use the same format for easy comparison. Frame generation was disabled.
 
-#### Series X · cenário Portwatch · 4K
+#### Series X · Portwatch scenario · 4K
 
-Esta captura usa entrada de 2560×1440 para saída de 3840×2160, DLSS Quality e ray tracing ativo. É uma medição individual, sem três repetições válidas, portanto funciona como referência do cenário pesado e não como média oficial.
+This capture uses a 2560×1440 input rendered to a 3840×2160 output, DLSS Quality and ray tracing enabled. It is a single measurement without three valid repetitions, so it serves as a reference for the heavy scenario rather than an official average.
 
-| Métrica | Resultado |
+| Metric | Result |
 | --- | ---: |
-| FPS registrado | **13 FPS** |
-| 1% low / 0,1% low | 13 / 9 FPS |
-| Frame time exibido | 79,1 ms |
-| Uso da GPU / CPU | 94% / 84% |
-| Uso do sistema inteiro | 92% |
-| RAM / VRAM | 9,6 GB / 7,2 de 10,7 GB |
-| VRAM de ray tracing | 0,4 GB |
+| Recorded FPS | **13 FPS** |
+| 1% low / 0.1% low | 13 / 9 FPS |
+| Displayed frame time | 79.1 ms |
+| GPU / CPU usage | 94% / 84% |
+| Whole-system usage | 92% |
+| RAM / VRAM | 9.6 GB / 7.2 of 10.7 GB |
+| Ray tracing VRAM | 0.4 GB |
 
-O uso elevado da GPU indica que este perfil é predominantemente limitado pela GPU, especialmente pela saída 4K combinada ao ray tracing.
+The high GPU usage indicates that this profile is predominantly GPU-limited, especially with 4K output combined with ray tracing.
 
 #### Series S · Atlantic · 1080p
 
-Estas são as capturas CAIPIRINHA 1.0.5 em 1920×1080 na rota Atlantic Coast, com um aquecimento e três passagens medidas por modo. Os demais ajustes foram mantidos iguais entre as execuções.
+These are the CAIPIRINHA 1.0.5 captures at 1920×1080 on the Atlantic Coast route, with one warm-up and three measured runs per mode. All other settings were kept identical between runs.
 
-| Modo DLSS | FPS médio | Frame time p50 | p95 | p99 |
+| DLSS mode | Average FPS | p50 frame time | p95 | p99 |
 | --- | ---: | ---: | ---: | ---: |
-| Balanced | **24,24** | 40,99 ms | 52,56 ms | 59,67 ms |
-| Ultra Performance | **25,10** | 39,61 ms | 50,70 ms | 57,37 ms |
+| Balanced | **24.24** | 40.99 ms | 52.56 ms | 59.67 ms |
+| Ultra Performance | **25.10** | 39.61 ms | 50.70 ms | 57.37 ms |
 
-Ultra Performance foi aproximadamente 3,5% mais rápido. A redução da resolução interna teve efeito pequeno, e os dados disponíveis não permitem atribuir o limite a uma função específica. A árvore de processos ficou em cerca de 1.040–1.055% de CPU, o sistema em 94–95%, a RAM física chegou a 16,5–16,7 GB de 17,1 GB e o working set do jogo a aproximadamente 9,5–10 GiB. A VRAM observada pelo runtime chegou a 4,7–4,9 GB, sem pressão registrada.
+Ultra Performance was approximately 3.5% faster. Reducing the internal resolution had a small effect, and the available data does not identify a specific limiting function. The process tree averaged about 1,040–1,055% CPU, the whole system averaged 94–95%, physical RAM reached 16.5–16.7 GB of 17.1 GB, and the game's working set reached about 9.5–10 GiB. Runtime-observed VRAM reached 4.7–4.9 GB with no recorded pressure.
 
 ### Benchmark methodology and limitations
 
