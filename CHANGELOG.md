@@ -5,7 +5,7 @@
 Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and streaming telemetry; opt-in runtime and benchmark experiments; benchmark run planning and comparison; documentation of benchmark limitations; and open-source contribution, security and project-lineage guidance. Performance improvements have not been established across comparable runs. Experimental switches are not recommendations for general use.
 
 - Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
-- Release validation remains incomplete: the full launcher frontend test suite reported 513 passing and 19 failing tests. A benchmark runner cleanup error involving a locked `virage.dll` is also unresolved.
+- Release validation remains incomplete: after updating outdated branding expectations, the full launcher frontend test suite reported 516 passing and 16 failing tests. A benchmark runner cleanup error involving a locked `virage.dll` is also unresolved.
 
 Additional launcher and overlay visual work, descriptor diagnostics and cleanup are being reviewed on the development branch and are not part of this branch yet. No new release or version number has been published.
 
