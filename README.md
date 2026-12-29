@@ -44,6 +44,12 @@ These are the user's CAIPIRINHA 1.0.5 benchmark captures on Windows 11, 16 GB RA
 
 Ultra Performance was about 3.5% faster in these runs. That small change suggests that reducing pixel workload alone did not remove the limit, but the captures did not include GPU utilization, so they cannot establish whether the GPU is a bottleneck. The process tree averaged about 1,040–1,055% CPU (roughly 10.4–10.6 logical CPUs at 100% each), while whole-system CPU averaged about 94–95%. System physical RAM peaked around 16.5–16.7 GB of 17.1 GB; the game's working set peaked around 9.5–10 GiB. Runtime-observed VRAM peaked around 4.7–4.9 GB, with no reported memory pressure. The benchmark's `resources.json` VRAM field was zero and is invalid for this capture; it is excluded here. These aggregate counters show host pressure, but do not identify a hot thread or allocation. See [CPU diagnosis](docs/development/performance.md#diagnose-cpu-use-by-thread) before attributing the result to a specific code path.
 
+### Series X · 4K · DLSS Quality · ray tracing
+
+Uma captura individual foi realizada no mesmo computador com Ryzen 5 5500, RTX 2060 12 GB e 16 GB de RAM, usando o perfil Series X, entrada de 2560×1440 para saída de 3840×2160, DLSS Quality e ray tracing ativo. O overlay registrou 13 FPS, 1% low de 13 FPS, 0,1% low de 9 FPS e frame time exibido de 79,1 ms. A GPU estava em 94%, a CPU em 84%, o processo inteiro em 92%, a RAM em 9,6 GB e a VRAM em 7,2 de 10,7 GB. O ray tracing ocupava aproximadamente 0,4 GB de VRAM.
+
+Esta é uma captura isolada, sem três repetições válidas, portanto serve como referência do cenário pesado de Portwatch e não como média comparável ao bloco anterior. O uso elevado da GPU indica que este cenário é predominantemente limitado pela GPU, especialmente com saída 4K e ray tracing.
+
 ### Benchmark methodology and limitations
 
 The benchmark is intended for comparisons within the same machine and the same build. It is not a universal hardware ranking. For a useful comparison, keep the route, resolution, graphics preset, upscaler, frame-generation state, thread count, cache state and driver unchanged. Run one warm-up followed by at least three measured repetitions, then compare medians and frame-time percentiles.
