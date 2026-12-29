@@ -16,14 +16,15 @@
 
 ## Runtime e resultados
 
-- Esta branch contém experimentos opcionais de tradução, memória e streaming introduzidos após 1.0.5. Eles **não são ganhos de FPS comprovados**. As opções avançadas de jogo e configurações salvas ainda podem ativá-los; sua remoção segura precisa tratar migração e validação.
+- Esta branch prepara a remoção de cinco controles experimentais e força suas opções desligadas ao iniciar o jogo, mesmo quando valores antigos ou variáveis de ambiente solicitam a ativação. Os valores salvos são preservados no disco. Essa mudança ainda não foi compilada nem validada no jogo, e a `main` publicada ainda possui os controles.
+- Os caminhos opcionais de tradução, memória e streaming ainda existem no runtime e **não são ganhos de FPS comprovados**. A limpeza do código interno continua pendente.
 - As capturas de referência em Atlantic com Series S e 1080p registraram médias de 24,24 FPS com DLSS Balanced e 25,10 FPS com Ultra Performance no hardware testado. Os resultados não garantem desempenho em outras máquinas.
 - Os dados e procedimentos estão documentados em [comparacao-abc.md](docs/comparacao-abc.md) e [roteiro-benchmark.md](docs/roteiro-benchmark.md). O código adicional de planejamento de pipelines e outros experimentos continuam na branch de desenvolvimento e não estão nesta `main`.
 
 ## Pendências antes de publicar
 
 - Revisar o visual e validar launcher, overlays e jogo após compilar a versão final.
-- Revisar os experimentos restantes e migrar configurações antigas antes de ocultar ou remover opções que ainda possam estar ativas.
+- Validar o desligamento das opções salvas e herdadas, e revisar a remoção dos caminhos internos restantes.
 - Resolver a falha de acesso negado ao remover `virage.dll` e as traduções ausentes apontadas pela suíte de catálogos.
 - Gerar e conferir o pacote e os checksums. Nenhuma tag ou publicação de release foi criada nesta preparação.
 
