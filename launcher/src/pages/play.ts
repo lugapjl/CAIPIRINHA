@@ -211,16 +211,18 @@ export function updateHomeFacts(): void {
   const [profile, upscaling, output] = graphicsParts()
   const fit = currentFit()
   const preparing = state.process?.active && state.process.kind === 'shaders'
-  const facts: [string, string, string?][] = [
-    [t('Graphics'), [profile, upscaling].join(listSeparator())],
-    [t('Display'), [output, ...(settingValue('hdr') === 'on' ? ['HDR'] : [])].join(listSeparator())],
-    [t('Shaders'), preparing ? t('Preparing shaders') : shadersReady() ? t('Ready') : t('Not checked')],
-    ...(fit.budget_gb ? [[t('VRAM'), fitRange(fit), fit.verdict] as [string, string, string]] : []),
+  const facts: [string, string, string?, string?, string?][] = [
+    [t('Graphics'), [profile, upscaling].join(listSeparator()), undefined, 'graphics'],
+    [t('Display'), [output, ...(settingValue('hdr') === 'on' ? ['HDR'] : [])].join(listSeparator()), undefined, 'display'],
+    [t('Shaders'), preparing ? t('Preparing shaders') : shadersReady() ? t('Ready') : t('Not checked'), undefined, undefined, 'System'],
+    ...(fit.budget_gb ? [[t('VRAM'), fitRange(fit), fit.verdict, 'graphics'] as [string, string, string, string]] : []),
   ]
-  const html = facts.map(([label, value, verdict]) =>
-    `<div${verdict ? ` class="${verdict}"` : ''}><dt>${esc(label)}</dt><dd><bdi>${esc(value)}</bdi></dd></div>`).join('')
+  const html = facts.map(([label, value, verdict, section, destination], index) =>
+    `<div${verdict ? ` class="${verdict}"` : ''}><dt>${esc(label)}</dt><dd>${section || destination
+      ? `<button type="button" id="home-fact-${index}" class="home-fact-link" ${section ? `data-jump-settings="${section}"` : `data-tab="${destination}"`} title="${esc(t('Open {0}', section ? t('Settings') : t('System')))}" aria-label="${esc(label)}: ${esc(value)} — ${esc(t('Open {0}', section ? t('Settings') : t('System')))}"><bdi>${esc(value)}</bdi><span aria-hidden="true"> ↗</span></button>`
+      : `<bdi>${esc(value)}</bdi>`}</dd></div>`).join('')
   if (lastFacts.get(host) !== html) {
-    host.innerHTML = html
+    replaceContent(host, html)
     lastFacts.set(host, html)
   }
   el('home-hint')!.textContent = t('{0} opens the settings in the game', (state.values.menu_key ?? 'f10').toUpperCase())

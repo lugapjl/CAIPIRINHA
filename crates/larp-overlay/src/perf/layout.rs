@@ -62,11 +62,11 @@ impl<'a> Layout<'a> {
             layout.push(9.0, ROW, Block::Resolution(view.render, fg));
         }
         if full.is_some() {
-            if !view.frames_ms.is_empty() {
-                layout.push(10.0, CAPTION + 80.0, Block::Graph(view));
-            }
             if let Some(lows) = view.lows {
-                layout.push(9.0, ROW * 2.0, Block::Lows(lows));
+                layout.push(12.0, ROW * 2.0, Block::Lows(lows));
+            }
+            if !view.frames_ms.is_empty() {
+                layout.push(12.0, CAPTION + 80.0, Block::Graph(view));
             }
         }
         if let Some(limit) = &view.limiter {
@@ -81,6 +81,7 @@ impl<'a> Layout<'a> {
             layout.push(10.0, height, Block::Limiter { heading, tip, urgent: limit.urgent });
         }
         if let Some(full) = full {
+            layout.push(12.0, 1.0, Block::Divider);
             layout.resources(full);
             if let Some(warp) = &full.frame_warp {
                 layout.warp(warp);

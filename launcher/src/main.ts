@@ -113,6 +113,7 @@ import './style.css'
 import './shell.css'
 import './redesign.css'
 import './splash.css'
+import './vidra-glass.css'
 import { showRow, stepRow } from './pages/settings/selector'
 
 function wireEvents(): void {

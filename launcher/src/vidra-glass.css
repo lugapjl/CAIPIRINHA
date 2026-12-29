@@ -1,0 +1,122 @@
+/* VIdra: a quiet, architectural shell with restrained glass surfaces. */
+.app-frame { background: var(--bg); }
+.scene { background: linear-gradient(145deg, var(--bg-elevated), var(--bg) 65%, var(--surface)); }
+.scene svg { display: none; }
+.scene::after { background: linear-gradient(transparent, var(--bg)); }
+.home-view .scene {
+  background:
+    radial-gradient(ellipse at 70% 18%, color-mix(in srgb, var(--day) 11%, transparent), transparent 43%),
+    linear-gradient(125deg, var(--night) 5%, color-mix(in srgb, var(--night) 86%, var(--day)) 55%, var(--night));
+}
+.home-view .scene::before {
+  content: '';
+  position: absolute;
+  inset: 7% 8% 18% 42%;
+  border: 1px solid color-mix(in srgb, var(--day) 11%, transparent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--day) 7%, transparent), transparent 45%),
+    repeating-linear-gradient(90deg, transparent 0 79px, color-mix(in srgb, var(--day) 3%, transparent) 80px 81px);
+  transform: skewX(-12deg);
+  pointer-events: none;
+}
+.home-view .scene::after { background: linear-gradient(transparent 20%, var(--night) 100%); }
+.home-view .scene { background-image: linear-gradient(90deg, var(--night), rgba(12, 13, 15, .38) 70%), url('./caipirinha.png'); background-repeat: no-repeat; background-size: cover, auto 105%; background-position: center, 77% 40%; }
+.home-greeting { position: absolute; z-index: 2; top: 16%; left: var(--gutter); width: min(40%, 440px); display: grid; gap: 10px; pointer-events: none; }
+.home-greeting strong { color: var(--fg); font-size: clamp(23px, 3vw, 42px); line-height: 1.15; overflow-wrap: anywhere; }
+.home-greeting span { color: var(--fg-muted); font-size: clamp(14px, 1.3vw, 18px); line-height: 1.45; }
+.home-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px var(--gutter);
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+}
+.home-shortcuts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font: 600 14px var(--font-sans);
+  cursor: pointer;
+}
+.home-shortcuts button:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+.home-shortcuts svg { width: 16px; height: 16px; }
+.home-facts {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+}
+.home-facts > div { min-width: 0; border-inline-start: 1px solid var(--border); padding-inline-start: 14px; }
+.home-fact-link { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.home-fact-link span { color: var(--fg-muted); }
+.home-fact-link:hover { color: var(--accent); text-decoration: underline; }
+.home-fact-link:focus-visible { outline: 2px solid var(--fg); outline-offset: 4px; }
+#canvas .home .launch-group, #canvas .home :is(#home-launch, #home-more) { border-radius: 0; }
+.app-frame .top { background: var(--night); }
+.tabs { background: color-mix(in srgb, var(--bg-elevated) 92%, transparent); }
+.tabs { border-block: 1px solid var(--border); }
+.top .nav { background: transparent; border-radius: 0; }
+.top .slab { inset-block: auto 0; height: 2px; border-radius: 0; background: var(--day); }
+.app-frame .top .nv { border-radius: 0; }
+.app-frame .top .nv[aria-selected='true'] { color: var(--day); }
+.app-frame .brand b { letter-spacing: .06em; }
+.app-frame .hub-link { border: 1px solid color-mix(in srgb, var(--day) 20%, transparent); border-radius: 0; }
+.app-frame .ul { height: 2px; border-radius: 0; }
+.app-frame .guided-setup {
+  padding: clamp(18px, 2.5vw, 32px);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.app-frame .guided-setup .setup-step { padding-inline: 12px; }
+.app-frame .guided-setup .setup-step.now {
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.app-frame .guided-setup .step-num { border-radius: 0; }
+.app-frame .setup-pc-note { border-radius: 0; border: 1px solid var(--border); }
+.app-frame #settings-content :is(.segmented, .seg-btn, .picker, .choice, .select-wrap),
+.app-frame :is(.preset, .preset-card, .pf, .switch-track, .switch-track::after) {
+  border-radius: 0;
+}
+.app-frame #settings-content :is(#row-console, .has-pills) :is(.segmented, .seg-btn) {
+  border-radius: 0;
+}
+.app-frame #settings-content .slider-input::-webkit-slider-thumb { border-radius: 0; }
+.app-frame #settings-content .settings-group {
+  padding: 16px 18px;
+  margin-block: 12px;
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+  border: 1px solid var(--border);
+}
+.app-frame #settings-content .settings-group > h2 {
+  padding-block: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  letter-spacing: .025em;
+}
+.app-frame #settings-content .setting-row.focused {
+  box-shadow: inset 2px 0 var(--accent);
+}
+.app-frame .inspector > :is(div, section) {
+  border-radius: 0;
+}
+.app-frame :is(button, input, select, textarea, .card, .panel, .picker, .segmented, .theme-chip) {
+  border-radius: 0;
+}
+.app-frame :is(.card, .panel, .side-card) {
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--fg) 5%, transparent);
+}
+@supports (backdrop-filter: blur(8px)) {
+  .app-frame :is(.guided-setup, .inspector, .side-card) {
+    backdrop-filter: blur(8px);
+  }
+}
+.app-frame :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}

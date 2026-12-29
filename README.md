@@ -1,6 +1,6 @@
 # VIdra
 
-> **Release preparation:** The next release is not yet published. Launcher layout work and experimental runtime changes are under review on a separate development branch. Benchmark evidence does not establish a general FPS improvement.
+> **Release preparation:** The next release is not yet published. The refreshed launcher and overlay layout are present for further visual review. Additional runtime experiments remain on the development branch. Benchmark evidence does not establish a general FPS improvement.
 
 > **Validation status:** benchmark-specific frontend tests pass, but the full launcher test suite still reports missing catalog translations. These must be reviewed before release. The benchmark runner has also reported a locked `virage.dll` during cleanup.
 

@@ -13,10 +13,11 @@ Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and stre
 - Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
 - Localize missing shader-pack errors for both the old archive name and `VIdra-win64.zip`, preserving the reported folder path.
 - Improved text contrast at the end of the default theme's accent gradient.
+- Added the Aero Dark launcher and overlay refresh, home navigation shortcuts and graphics status links, localized time-of-day greetings, and the caipirinha illustration. The final appearance remains subject to visual review.
 - Release validation remains incomplete: after updating outdated branding expectations and adding the legacy-message fallback, the full launcher frontend test suite still has failures. A benchmark runner cleanup error involving a locked `virage.dll` is also unresolved.
 - The remaining catalog coverage check reports untranslated strings in non-English languages, including benchmark diagnostics. It is retained as an open release issue.
 
-Additional launcher and overlay visual work, descriptor diagnostics and cleanup are being reviewed on the development branch and are not part of this branch yet. No new release or version number has been published.
+Additional runtime experiments and descriptor diagnostics are being reviewed on the development branch and are not part of this branch. No new release or version number has been published.
 
 ## 1.0.5 - VIdra 1.0.5
 ## 1.0.4 - Overlay visual refresh and safer denoiser patch validation.

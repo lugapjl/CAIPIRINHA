@@ -8,6 +8,7 @@ import { statements } from './launcher-source.mjs'
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier.endsWith('.css')) return { url: 'data:text/javascript,', shortCircuit: true }
+    if (specifier.endsWith('.png')) return { url: 'data:text/javascript,export default "test-image.png"', shortCircuit: true }
     return next(/^\.(?!.*\.(ts|js|json)$)/.test(specifier) ? specifier + '.ts' : specifier, context)
   },
 })

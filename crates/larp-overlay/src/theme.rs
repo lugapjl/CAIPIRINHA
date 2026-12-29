@@ -114,7 +114,7 @@ impl Theme {
         warn: Rgb::hex(0xc7c5bf),
         on_warn: Rgb::hex(0x1a1200),
         danger: Rgb::hex(0xbcb8b8),
-        glow: Rgb::hex(0x777a7e),
+        glow: Rgb::hex(0x909397),
         sky_top: Rgb::hex(0x111214),
         sky_mid: Rgb::hex(0x171819),
         sky_low: Rgb::hex(0x202123),
@@ -321,11 +321,11 @@ impl Theme {
     }
 
     /// Mouse prompts have a fixed white shell and black outline. Start with
-    /// pink when no palette was supplied, then apply the same preset resets
+    /// neutral gray when no palette was supplied, then apply the same preset resets
     /// and overrides as the panels. Monochrome defaults are near black or
     /// white, but a contrasting custom accent on those themes still wins.
     pub fn prompt_accent(spec: &str) -> Rgb {
-        const FALLBACK: Rgb = Rgb::hex(0xff3ea5);
+        const FALLBACK: Rgb = Rgb::hex(0x808286);
         let default = Self { accent: FALLBACK, ..Self::EMBER };
         let accent = Self::parse_from(spec, default).accent;
         // Keep Ocean (about 1.65:1 against white) while excluding colours
@@ -455,13 +455,13 @@ mod tests {
     #[test]
     fn mouse_accents_follow_the_last_preset_and_valid_overrides() {
         for (spec, expected) in [
-            ("ember", 0xffb64d),
+            ("ember", 0xc9cbce),
             ("vice", 0xff4d8d),
             ("ocean", 0x18e0d0),
             ("leonida", 0xff9442),
             ("preset = INK ; Accent = #12aBcD ; fg=#abc123", 0x12abcd),
             ("accent=123456", 0x123456),
-            ("vice;accent=#00aacc;ember", 0xffb64d),
+            ("vice;accent=#00aacc;ember", 0xc9cbce),
             ("ocean;accent=#bad;unknown", 0x18e0d0),
             ("vice;accent=#00aacc;accent=#aa4488;accent=oops", 0xaa4488),
         ] {
@@ -471,7 +471,7 @@ mod tests {
             "", "unknown", "accent=#xyzxyz", "obsidian", "zinc", "ink", "paper", "chalk",
             "accent=#00aacc;preset=paper", "vice;accent=#fefefe", "ocean;accent=#010101",
         ] {
-            assert_eq!(Theme::prompt_accent(spec), Rgb::hex(0xff3ea5), "{spec}");
+            assert_eq!(Theme::prompt_accent(spec), Rgb::hex(0x808286), "{spec}");
         }
         assert_eq!(Theme::parse(""), Theme::EMBER);
     }

@@ -6,8 +6,8 @@ use crate::text::{self, Face, TextStyle};
 use crate::theme::{Rgb, Theme};
 use crate::{KeyHint, Vram};
 
-/// Half the height of every control, so their ends are round.
-const CONTROL_RADIUS: f32 = 4.0;
+/// Square controls match the VIdra interface.
+const CONTROL_RADIUS: f32 = 0.0;
 const BORDER: f32 = 1.0;
 const WHITE: Rgb = Rgb::hex(0xffffff);
 
@@ -44,7 +44,7 @@ const CAP_STYLE: TextStyle = TextStyle::new(Face::SemiBold, 12.0);
 const CAP_HEIGHT: f32 = 20.0;
 const CAP_MIN: f32 = 22.0;
 const CAP_PADDING: f32 = 6.0;
-const CAP_RADIUS: f32 = 2.0;
+const CAP_RADIUS: f32 = 0.0;
 const ARROW_LENGTH: f32 = 10.0;
 const ARROW_HEAD: f32 = 2.2;
 const ARROW_STROKE: f32 = 1.1;
@@ -205,12 +205,13 @@ pub fn switch(canvas: &mut Canvas, theme: &Theme, rect: Rect, on: bool) {
     let end = rect.height.min(rect.width).max(0.0) / 2.0;
     let x = if on { rect.right() - end } else { rect.x + end };
     if on {
-        chosen(canvas, theme, rect, end);
+        chosen(canvas, theme, rect, 0.0);
     } else {
-        canvas.rounded(rect, end, theme.line_strong);
+        canvas.rounded(rect, 0.0, theme.line_strong);
     }
     let knob = Point::new(x, rect.center().y);
-    canvas.circle(knob, (end - SWITCH_INSET).max(0.0), if on { theme.on_accent } else { WHITE });
+    let radius = (end - SWITCH_INSET).max(0.0);
+    canvas.fill(Rect::new(knob.x - radius, knob.y - radius, radius * 2.0, radius * 2.0), if on { theme.on_accent } else { WHITE });
 }
 
 const THUMB_RADIUS: f32 = 7.0;
@@ -233,10 +234,11 @@ pub fn slider(canvas: &mut Canvas, theme: &Theme, rect: Rect, fraction: f32) {
     let x = start + travel * unit(fraction);
     let height = TRACK_HEIGHT.min(rect.height.max(0.0));
     let track = Rect::new(rect.x, middle - height / 2.0, rect.width, height);
-    canvas.rounded(track, height / 2.0, theme.line_strong);
+    canvas.rounded(track, 0.0, theme.line_strong);
     let filled = Rect { width: x - rect.x, ..track };
-    chosen(canvas, theme, filled, height / 2.0);
-    canvas.circle(Point::new(x, middle), THUMB_RADIUS.min(rect.width.min(rect.height).max(0.0) / 2.0), theme.fg);
+    chosen(canvas, theme, filled, 0.0);
+    let radius = THUMB_RADIUS.min(rect.width.min(rect.height).max(0.0) / 2.0);
+    canvas.fill(Rect::new(x - radius, middle - radius, radius * 2.0, radius * 2.0), theme.fg);
 }
 
 /// The fraction a pointer at `x` means on the slider in `rect`.

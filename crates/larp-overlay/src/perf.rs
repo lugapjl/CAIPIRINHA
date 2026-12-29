@@ -219,7 +219,7 @@ mod tests {
         ]));
         v.full = Some(Box::default());
         let full = Layout::new(&v);
-        assert!(matches!(&full.blocks[2], (r, Block::Graph(_)) if r.height == 105.0 && r.y == 95.0));
+        assert!(matches!(&full.blocks[2], (r, Block::Graph(_)) if r.height == 105.0 && r.y == 97.0));
     }
 
     #[test]
