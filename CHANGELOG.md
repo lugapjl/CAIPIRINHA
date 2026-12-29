@@ -12,6 +12,15 @@
 - Improved benchmark result persistence and reporting, including retries for temporary Windows file-access failures. A separate locked-DLL cleanup error still needs investigation.
 - Added a separate test-package build option and safeguards around release output directories. Updated documentation on VODKA, VODKA Continued and LARP lineage.
 
+- Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
+- Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
+- Localize missing shader-pack errors for both the old archive name and `VIdra-win64.zip`, preserving the reported folder path.
+- Improved text contrast at the end of the default theme's accent gradient.
+- Release validation remains incomplete: after updating outdated branding expectations and adding the legacy-message fallback, the full launcher frontend test suite still has failures. A benchmark runner cleanup error involving a locked `virage.dll` is also unresolved.
+- The remaining catalog coverage check reports untranslated strings in non-English languages, including benchmark diagnostics. It is retained as an open release issue.
+
+No new release or version number has been published.
+
 ## 1.0.5 - VIdra 1.0.5
 ## 1.0.4 - Overlay visual refresh and safer denoiser patch validation.
 ## 1.0.3 - VIdra 1.0.3

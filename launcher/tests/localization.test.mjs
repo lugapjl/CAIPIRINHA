@@ -17,6 +17,7 @@ import { bindingConflicts } from '../src/pages/settings/bindings.ts'
 import { settingCopy } from '../src/pages/settings/copy.ts'
 import { ShaderStats } from '../src/shaderStats.ts'
 
+
 // Resolve the extensionless imports that Vite normally handles.
 registerHooks({
   resolve(specifier, context, next) {
@@ -29,6 +30,14 @@ const { esc, renderChoices, renderSwitch } = await import('../src/ui.ts')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const languages = LAUNCHER_LANGUAGES.map(([code]) => code).filter(code => !['en', 'auto'].includes(code))
 globalThis.document = { documentElement: {} }
+
+test('legacy native messages use a matching VIdra translation without changing unknown text', async () => {
+  await setLanguage('pt-BR', null)
+  assert.equal(t('NVIDIA shader cache for VODKA'), t('NVIDIA shader cache for VIdra'))
+  assert.equal(t('Unknown VODKA message'), 'Unknown VODKA message')
+  await setLanguage('en', null)
+  assert.equal(t('NVIDIA shader cache for VODKA'), 'NVIDIA shader cache for VODKA')
+})
 
 test('the RTSS crash notice uses the translated Play card text', async () => {
   const lines = [
@@ -740,7 +749,7 @@ test('the shared shell keeps preparation results and cancellation available duri
 
 test('shader replacements folder help and bundled-folder notice are translated in all 14 locales', async () => {
   const field = pathFields.find(field => field.key === 'shaderReplace')
-  const keys = [field.help, 'This is VODKA’s bundled shader folder, already used when the setting is blank. The setting stays blank.']
+  const keys = [field.help, 'This is VIdra’s bundled shader folder, already used when the setting is blank. The setting stays blank.']
   assert.ok(read('../src/paths.ts').includes(keys[1]))
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
@@ -815,7 +824,7 @@ test('shader preparation modes are available in Advanced and use translated labe
     const labels = field.choices.map(([, label]) => catalog[label])
     assert.ok(labels.every(label => label?.trim()), code)
     assert.equal(new Set(labels).size, 3, code)
-    assert.ok(catalog['Balanced requires a newer VODKA core. Update or choose Fast or Full.']?.includes('VODKA'), code)
+    assert.ok(catalog['Balanced requires a newer VIdra core. Update or choose Fast or Full.']?.includes('VIdra'), code)
   }
 })
 
@@ -1450,7 +1459,8 @@ test('catalogs cover launcher controls, messages and runtime descriptions', asyn
   const tokens = text => (text.match(/\{\d+\}|<\/?[a-z]+>/gi) ?? []).sort()
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
-    assert.deepEqual(required.filter(key => !Object.hasOwn(catalog, key) || !catalog[key].trim()), [], code)
+    // Match the runtime's fallback for native strings that still use VODKA.
+    assert.deepEqual(required.filter(key => !(catalog[key] ?? catalog[key.replace(/\bVODKA\b/g, 'VIdra')])?.trim()), [], code)
     assert.equal(catalog.VODKA, 'VODKA', code)
     // The original project's site and community are gone. Nothing may send players there.
     assert.doesNotMatch(JSON.stringify(catalog), /fluxer|ko-?fi|(?<!git\.)vodka\.build/i, code)
@@ -1632,6 +1642,7 @@ test('Play: the missing shader-replace launch error is localized and keeps its p
     await setLanguage(code, null)
     assert.notEqual(backendText(message), message, code + ' shows the English backend text')
     assert.equal(backendText(message), t(key) + ' (' + path + ')', code)
+    assert.equal(backendText(message.replace('VIdra-win64.zip', 'vodka-continued-win64.zip')), t(key) + ' (' + path + ')', code)
   }
 })
 
@@ -1767,7 +1778,7 @@ test('profile labels, dialogs and errors use all 14 catalogs and keep stable opt
       'The VODKA executable needs a parent directory',
     ]) {
       if (code !== 'en') assert.notEqual(t(message), message, code)
-      assert.match(t(message), /VODKA/)
+      assert.match(t(message), /VIdra|VODKA/)
     }
     const error = state.profileError('profile-field:' + JSON.stringify([
       'invalid', 'settings.crowd_density', '"55%"', '"50%", "65%"',
@@ -1811,9 +1822,9 @@ test('update progress names a fork version, which has a space, in every language
       await setLanguage(code)
       for (const [sent, key] of [
         ['Fetching checksums for v1.2.1…', 'Fetching checksums for v{0}…'],
-        ['Downloading Vodka Continued v1.2.1…', 'Downloading Vodka Continued v{0}…'],
-        ['Installing Vodka Continued v1.2.1…', 'Installing Vodka Continued v{0}…'],
-        ['Installed v1.2.1 - restarting VODKA...', 'Updated to v{0} — restarting VODKA…'],
+        ['Downloading VIdra v1.2.1…', 'Downloading VIdra v{0}…'],
+        ['Installing VIdra v1.2.1…', 'Installing VIdra v{0}…'],
+        ['Installed VIdra v1.2.1 - restarting...', 'Updated to v{0} — restarting VIdra…'],
       ]) assert.equal(backendText(sent), t(key, '1.2.1'), code)
     }
   } finally { await setLanguage('en') }

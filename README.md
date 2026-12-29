@@ -2,6 +2,8 @@
 
 > **Next release is in preparation.** The refreshed launcher layout is awaiting visual review. Experimental runtime options and benchmark diagnostics are being evaluated; no general FPS improvement is claimed without comparable measurements. The `vidra-1.0.5` tag is the baseline used for this review.
 
+> **Validation status:** the benchmark-specific frontend tests pass, but the full launcher test suite has a catalog coverage failure that needs review. The benchmark runner has also reported a locked `virage.dll` during cleanup.
+
 VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
 
 VIdra is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.

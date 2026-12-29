@@ -53,9 +53,12 @@ export function showPreset(id?: string): void {
 }
 
 // Reuse the home illustration at different resolutions and hatch density.
-const glass = new Image()
-glass.src = glassImage
+let glass: HTMLImageElement | undefined
 function drawArt(): void {
+  if (!glass) {
+    glass = new Image()
+    glass.src = glassImage
+  }
   if (!glass.complete || !glass.naturalWidth) {
     glass.addEventListener('load', drawArt, { once: true })
     return
