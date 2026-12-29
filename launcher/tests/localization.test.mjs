@@ -31,12 +31,24 @@ const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const languages = LAUNCHER_LANGUAGES.map(([code]) => code).filter(code => !['en', 'auto'].includes(code))
 globalThis.document = { documentElement: {} }
 
-test('legacy native messages use a matching VIdra translation without changing unknown text', async () => {
+test('legacy native messages use a matching CAIPIRINHA translation without changing unknown text', async () => {
   await setLanguage('pt-BR', null)
-  assert.equal(t('NVIDIA shader cache for VODKA'), t('NVIDIA shader cache for VIdra'))
+  assert.equal(t('NVIDIA shader cache for VODKA'), t('NVIDIA shader cache for CAIPIRINHA'))
+  assert.equal(t('NVIDIA shader cache for VIdra'), t('NVIDIA shader cache for CAIPIRINHA'))
   assert.equal(t('Unknown VODKA message'), 'Unknown VODKA message')
   await setLanguage('en', null)
   assert.equal(t('NVIDIA shader cache for VODKA'), 'NVIDIA shader cache for VODKA')
+})
+
+test('all launcher languages identify CAIPIRINHA while preserving package filenames', async () => {
+  for (const code of languages) {
+    const catalog = (await import('../src/locales/' + code + '.ts')).default
+    for (const key of ['CAIPIRINHA', 'Open CAIPIRINHA on GitHub', 'CAIPIRINHA core', 'Set up CAIPIRINHA']) {
+      assert.ok(catalog[key]?.includes('CAIPIRINHA'), code + ' ' + key)
+    }
+    assert.doesNotMatch(JSON.stringify(catalog), /VIdra(?!-win64\.zip)/, code)
+    assert.ok(catalog['Release is missing VIdra-win64.zip'].includes('VIdra-win64.zip'), code)
+  }
 })
 
 test('the RTSS crash notice uses the translated Play card text', async () => {
@@ -77,7 +89,7 @@ test('Card wait, timeout and NVIDIA driver notices use the translated Play card 
 
 test('the hardware error hint is shown translated on the crash card', async () => {
   const { renderCrashCard } = await import('../src/pages/crash-card.ts')
-  const hint = read('../src-tauri/src/process/diagnose.rs').match(/then_some\("(VODKA crashed, and Windows logged [^"]+)"\)/)[1]
+  const hint = read('../src-tauri/src/process/diagnose.rs').match(/then_some\("(CAIPIRINHA crashed, and Windows logged [^"]+)"\)/)[1]
   for (const lang of languages) {
     await setLanguage(lang, null)
     const html = renderCrashCard({
@@ -143,8 +155,8 @@ test('Benchmark failures keep the exit status and log name in every language', a
 
 test('the driver cache row is translated in every locale', async () => {
   const lines = [
-    "NVIDIA shader cache for VODKA",
-    'About 17.3 GB, estimated from the files the driver opened for VODKA. A very large cache makes starting the game slower. To clear the cache of all games, set Shader Cache Size to Off in the NVIDIA app under Graphics, restart Windows and follow NVIDIA\'s guide "Deleting NVIDIA Shader Cache files".',
+    "NVIDIA shader cache for CAIPIRINHA",
+    'About 17.3 GB, estimated from the files the driver opened for CAIPIRINHA. A very large cache makes starting the game slower. To clear the cache of all games, set Shader Cache Size to Off in the NVIDIA app under Graphics, restart Windows and follow NVIDIA\'s guide "Deleting NVIDIA Shader Cache files".',
     'No estimate yet.',
     'No matching files observed.',
   ]
@@ -165,9 +177,9 @@ test('the driver cache row is translated in every locale', async () => {
 
 test('lighting tile warnings preserve the release IDs and the repair in every locale', async () => {
   const pack = 'shader-replace matches launcher build 123456789abc-20261220123456 (9-bit wide-tile format). The selected vodka-continued.exe '
-  const old = pack + 'is VODKA v0.8.1 (build da4549a76632-20261219050901). Mixing tile formats across releases causes horizontal shadow striping and broken lighting. Select vodka-continued.exe and shader-replace from the same release.'
+  const old = pack + 'is CAIPIRINHA v0.8.1 (build da4549a76632-20261219050901). Mixing tile formats across releases causes horizontal shadow striping and broken lighting. Select vodka-continued.exe and shader-replace from the same release.'
   const custom = pack + 'has no matching release stamp (custom/dev build). A core based on v0.8.1 or older causes horizontal shadow striping with this pack. If shadows or lighting look wrong, restore the official vodka-continued.exe from this release.'
-  const error = 'Incompatible lighting-tile shaders: pre-v0.9.0 shaders use an 8-bit tile layout. This v0.9.0+ vodka-continued.exe uses a 9-bit wide-tile layout. Mixing them causes horizontal shadow striping and broken lighting. Restore vodka-continued.exe and shader-replace/ together from the same complete VODKA release.'
+  const error = 'Incompatible lighting-tile shaders: pre-v0.9.0 shaders use an 8-bit tile layout. This v0.9.0+ vodka-continued.exe uses a 9-bit wide-tile layout. Mixing them causes horizontal shadow striping and broken lighting. Restore vodka-continued.exe and shader-replace/ together from the same complete CAIPIRINHA release.'
   for (const lang of languages) {
     await setLanguage(lang, null)
     for (const text of [old, custom, error]) {
@@ -187,19 +199,19 @@ test('lighting tile warnings preserve the release IDs and the repair in every lo
 })
 
 test('an old shader folder keeps its path, its reason and its next step in every locale', async () => {
-  const start = 'The selected shader folder F:/old (backup)/shader-replace holds files from an older VODKA release. This version cannot start with them, and reinstalling does not change the setting. '
+  const start = 'The selected shader folder F:/old (backup)/shader-replace holds files from an older CAIPIRINHA release. This version cannot start with them, and reinstalling does not change the setting. '
   for (const lang of languages) {
     await setLanguage(lang, null)
     for (const next of ['Switch to the bundled shaders to play. The old folder is kept.',
-      'Extract the complete VODKA release again to restore the bundled shaders, then switch to them.',
-      'The environment variable LARP_SHADER_REPLACE selects it. Remove the variable and restart VODKA to use the bundled shaders.',
-      'The setting selects it, and the environment variable LARP_SHADER_REPLACE selects another folder. Clear the setting, remove the variable and restart VODKA to use the bundled shaders.']) {
+      'Extract the complete CAIPIRINHA release again to restore the bundled shaders, then switch to them.',
+      'The environment variable LARP_SHADER_REPLACE selects it. Remove the variable and restart CAIPIRINHA to use the bundled shaders.',
+      'The setting selects it, and the environment variable LARP_SHADER_REPLACE selects another folder. Clear the setting, remove the variable and restart CAIPIRINHA to use the bundled shaders.']) {
       const message = backendText(start + next)
       assert.ok(message.includes('F:/old (backup)/shader-replace') && message.endsWith(t(next)), lang)
       assert.doesNotMatch(message, /reinstalling does not/, lang)
       assert.equal(backendText('Warning: ' + start + next), message, lang)
     }
-    for (const key of ['Use bundled shaders', 'Shader folder in use: {0}', 'VODKA now uses its bundled shaders. The old folder was kept.']) {
+    for (const key of ['Use bundled shaders', 'Shader folder in use: {0}', 'CAIPIRINHA now uses its bundled shaders. The old folder was kept.']) {
       assert.notEqual(t(key), key, lang)
     }
   }
@@ -240,12 +252,12 @@ test('a start stopped by old shader files names the folder in use and the way ba
 })
 
 test('native shader warnings keep the affected paths and point to the localized controls', async () => {
-  const missing = 'Incomplete bundled shader pack (16 missing) in F:/old (backup)/shader-replace. This is the shader-replace folder next to the selected vodka-continued.exe: restore it from the matching VODKA release, or select the vodka-continued.exe of the new release in Settings → Launcher → Folders → VODKA core. Missing files: test.dxil'
+  const missing = 'Incomplete bundled shader pack (16 missing) in F:/old (backup)/shader-replace. This is the shader-replace folder next to the selected vodka-continued.exe: restore it from the matching CAIPIRINHA release, or select the vodka-continued.exe of the new release in Settings → Launcher → Folders → CAIPIRINHA core. Missing files: test.dxil'
   const foreign = 'Warning: found 2 foreign file(s) in shader-replace. Foreign shader packs can cause missing pipelines or a black 3D world. Open System → Health → Remove foreign shaders to clean it.'
   for (const lang of languages) {
     await setLanguage(lang, null)
     const message = backendText(missing)
-    for (const detail of ['16', 'F:/old (backup)/shader-replace', 'test.dxil', t('Folders'), t('VODKA core')]) {
+    for (const detail of ['16', 'F:/old (backup)/shader-replace', 'test.dxil', t('Folders'), t('CAIPIRINHA core')]) {
       assert.ok(message.includes(detail), lang + ' ' + detail)
     }
     assert.ok(backendText(foreign).includes(t('Health')), lang)
@@ -749,7 +761,7 @@ test('the shared shell keeps preparation results and cancellation available duri
 
 test('shader replacements folder help and bundled-folder notice are translated in all 14 locales', async () => {
   const field = pathFields.find(field => field.key === 'shaderReplace')
-  const keys = [field.help, 'This is VIdra’s bundled shader folder, already used when the setting is blank. The setting stays blank.']
+  const keys = [field.help, 'This is CAIPIRINHA’s bundled shader folder, already used when the setting is blank. The setting stays blank.']
   assert.ok(read('../src/paths.ts').includes(keys[1]))
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
@@ -824,7 +836,7 @@ test('shader preparation modes are available in Advanced and use translated labe
     const labels = field.choices.map(([, label]) => catalog[label])
     assert.ok(labels.every(label => label?.trim()), code)
     assert.equal(new Set(labels).size, 3, code)
-    assert.ok(catalog['Balanced requires a newer VIdra core. Update or choose Fast or Full.']?.includes('VIdra'), code)
+    assert.ok(catalog['Balanced requires a newer CAIPIRINHA core. Update or choose Fast or Full.']?.includes('CAIPIRINHA'), code)
   }
 })
 
@@ -939,10 +951,10 @@ function requiredMessages() {
     "Another launcher operation is in progress",
     "Stop the current operation before importing saves.",
     "The data folder in use already has saves. Nothing was imported.",
-    "Choose a save folder separate from the current VODKA saves.",
+    "Choose a save folder separate from the current CAIPIRINHA saves.",
     "Backup already exists. Please retry the import.",
     "An operation is already running",
-    "Stop VODKA before installing an update",
+    "Stop CAIPIRINHA before installing an update",
     "shader-replace is already clean.",
     "vodka-continued.exe now runs on the High performance GPU.",
     "Choose an absolute path",
@@ -955,7 +967,7 @@ function requiredMessages() {
     "Crash (0xC0000005 in AMD shader compiler): Update your AMD Radeon driver, try Series S, and share launcher.log if the crash repeats.",
     "CPU and RAM stability",
     "No hardware errors logged by Windows in the last 7 days.",
-    "VODKA crashed, and Windows logged CPU or RAM hardware errors (WHEA-Logger) in the last 24 hours. An unstable CPU or RAM (overclock, XMP/EXPO, PBO) can cause such crashes. Reset the BIOS to defaults or lower the CPU clock, then try again. Review the PC checks in System.",
+    "CAIPIRINHA crashed, and Windows logged CPU or RAM hardware errors (WHEA-Logger) in the last 24 hours. An unstable CPU or RAM (overclock, XMP/EXPO, PBO) can cause such crashes. Reset the BIOS to defaults or lower the CPU clock, then try again. Review the PC checks in System.",
     "Access violation in FidelityFX Frame Generation (0xC0000005). Check launcher.log for an earlier GPU device error. If frame generation is enabled, retry with it off. If already off, share the matching crash record and GPU crash details.",
   ]) {
     assert.ok(nativeSources.includes(JSON.stringify(message)), 'Native message changed: ' + message)
@@ -969,7 +981,7 @@ function requiredMessages() {
   const finished = completion.match(/format!\("([^"]+)", kind\.label\(\)\)/)[1]
   const kindLabels = processSource.match(/fn label\(self\).*?match self \{([^}]+)}/s)[1]
   for (const [, label] of kindLabels.matchAll(/Self::\w+ => "([^"]+)"/g)) required.add(finished.replace('{}', label))
-  const brands = /^(?:Xbox|PlayStation|DLSS|XeSS|FSR|RCAS|CAS|NIS|NVIDIA Reflex|VODKA|HDR10|Series [XS]|USB|LS\+RS|[LR][SBT]|[A-Z]|MB|GB|MiB|GiB|vodka-continued\.exe)$/
+  const brands = /^(?:Xbox|PlayStation|DLSS|XeSS|FSR|RCAS|CAS|NIS|NVIDIA Reflex|CAIPIRINHA|HDR10|Series [XS]|USB|LS\+RS|[LR][SBT]|[A-Z]|MB|GB|MiB|GiB|vodka-continued\.exe)$/
   return [...required].filter(key => /[a-z]/i.test(key) && !brands.test(key))
 }
 
@@ -1054,13 +1066,13 @@ test('startup recovery renders localized notices and opens only the relevant des
     assert.equal(skipped.actions[0].action, 'open-logs')
   }
   assert.deepEqual(calls, [])
-  const init = 'VODKA could not initialize Direct3D 12 ({0}). See launcher.log for details.'
+  const init = 'CAIPIRINHA could not initialize Direct3D 12 ({0}). See launcher.log for details.'
   for (const code of ['en', ...languages]) {
     await setLanguage(code, null)
     for (const [startupError, expected, hex] of [
       [{ d3d12: 0x8007000E }, init, '0x8007000E'],
       [{ d3d12: 0x887A0004 }, init, '0x887A0004'],
-      ['enhancedBarriers', 'VODKA requires Direct3D 12 enhanced barriers, which are unavailable on the selected GPU (0x887A0004).', '0x887A0004'],
+      ['enhancedBarriers', 'CAIPIRINHA requires Direct3D 12 enhanced barriers, which are unavailable on the selected GPU (0x887A0004).', '0x887A0004'],
     ]) {
       const { text, actions } = state.refineFailureNotice({ kind: 'play', startupError, message: 'Play ended with exit code 1' })
       const localized = t(expected, hex)
@@ -1078,7 +1090,7 @@ test('startup recovery renders localized notices and opens only the relevant des
       assert.deepEqual(calls.splice(0), ['open_logs'])
     }
   }
-  const line = { source: 'stderr', timestamp: '12:00', text: 'Error: VODKA could not initialize Direct3D 12 (0x8007000E).' }
+  const line = { source: 'stderr', timestamp: '12:00', text: 'Error: CAIPIRINHA could not initialize Direct3D 12 (0x8007000E).' }
   assert.equal(state.createLogRowElement(line).children[2].textContent, line.text)
   assert.equal(state.formatPlainLog(line), '[12:00] [stderr] ' + line.text + '\n')
   state.wireEvents()
@@ -1137,8 +1149,8 @@ test('startup recovery renders localized notices and opens only the relevant des
   await state.runAction(state.notice.actions[1].action)
   assert.deepEqual(calls, ['picker', ['gameDir', 'F:/supported'], 'open_logs'])
   for (const message of [
-    'Play ended with exit code 1', 'internal VODKA error: 0x887E0003', 'D3D12 XDXR Error:',
-    'title said: ' + line.text, 'Error: VODKA requires Direct3D 12 enhanced barriers (0x887A0004).',
+    'Play ended with exit code 1', 'internal CAIPIRINHA error: 0x887E0003', 'D3D12 XDXR Error:',
+    'title said: ' + line.text, 'Error: CAIPIRINHA requires Direct3D 12 enhanced barriers (0x887A0004).',
   ]) {
     const result = state.refineFailureNotice({ message, startupError: null })
     assert.equal(result.text, message)
@@ -1227,8 +1239,8 @@ test('save import results and option changes render localized, escaped labels', 
     const imported = t('Imported {0} save files.', '3')
     for (const [raw, expected] of [
       ['Imported 3 save files.', imported],
-      ['Imported 3 save files. Your previous VODKA saves were kept in ' + path + '.',
-        imported + t(' Your previous VODKA saves were kept in {0}.', path)],
+      ['Imported 3 save files. Your previous CAIPIRINHA saves were kept in ' + path + '.',
+        imported + t(' Your previous CAIPIRINHA saves were kept in {0}.', path)],
       ['No story saves in ' + path, t('No story saves in {0}', path)],
       ['Unusable save containers: Player, SARC0000. Choose another backup.',
         t('Unusable save containers: {0}. Choose another backup.', 'Player, SARC0000')],
@@ -1430,7 +1442,7 @@ test('launcher errors and status messages are shown in Simplified Chinese', asyn
     'Choose a supported launcher language',
     'Choose a supported resolution',
     'Choose at least one runtime file',
-    'Could not determine VODKA install directory',
+    'Could not determine CAIPIRINHA install directory',
     'DirectStorage cache cap is too large',
     'File exceeds the download limit',
     'Game Assertion (0x80000003): Corrupted or truncated .rpf archive in your game folder. Re-copy your game files.',
@@ -1440,7 +1452,7 @@ test('launcher errors and status messages are shown in Simplified Chinese', asyn
     'Release is missing SHA256SUMS.txt — cannot verify update integrity',
     'Release is missing VIdra-win64.zip',
     'Starting vodka-continued.exe',
-    'Stop VODKA before installing an update',
+    'Stop CAIPIRINHA before installing an update',
     'The Windows folder could not be located',
     'Unknown runtime package',
     'Unknown theme',
@@ -1459,9 +1471,8 @@ test('catalogs cover launcher controls, messages and runtime descriptions', asyn
   const tokens = text => (text.match(/\{\d+\}|<\/?[a-z]+>/gi) ?? []).sort()
   for (const code of languages) {
     const catalog = (await import('../src/locales/' + code + '.ts')).default
-    // Match the runtime's fallback for native strings that still use VODKA.
-    assert.deepEqual(required.filter(key => !(catalog[key] ?? catalog[key.replace(/\bVODKA\b/g, 'VIdra')])?.trim()), [], code)
-    assert.equal(catalog.VODKA, 'VODKA', code)
+    assert.deepEqual(required.filter(key => !catalog[key]?.trim()), [], code)
+    assert.equal(catalog.CAIPIRINHA, 'CAIPIRINHA', code)
     // The original project's site and community are gone. Nothing may send players there.
     assert.doesNotMatch(JSON.stringify(catalog), /fluxer|ko-?fi|(?<!git\.)vodka\.build/i, code)
     assert.match(catalog['Open the project page on GTA Hub'], /GTA Hub/, code)
@@ -1485,7 +1496,7 @@ test('catalogs cover launcher controls, messages and runtime descriptions', asyn
     assert.notEqual(backendText('The cache folder does not exist yet. Prepare shaders first.'), 'The cache folder does not exist yet. Prepare shaders first.')
     assert.notEqual(backendText('The game could not read packs.rpf. Verify your game files and try again.'), 'The game could not read packs.rpf. Verify your game files and try again.')
     assert.equal(backendText('untouched diagnostic 0x1234'), 'untouched diagnostic 0x1234')
-    const trap = 'VODKA could not resolve the import libHttpClient.GDK.dll!HCInitialize (0xC0000409). See launcher.log for details.'
+    const trap = 'CAIPIRINHA could not resolve the import libHttpClient.GDK.dll!HCInitialize (0xC0000409). See launcher.log for details.'
     const translated = backendText(trap)
     assert.notEqual(translated, trap, code)
     assert.ok(translated.includes('libHttpClient.GDK.dll!HCInitialize') && translated.includes('0xC0000409'), code)
@@ -1718,7 +1729,7 @@ test('every updater progress line is shown in the selected language', async () =
       const sent = message.replace('{}', '0.7.1')
       assert.notEqual(backendText(sent), sent, code + ' shows the English line: ' + sent)
     }
-    assert.equal(backendText(restart), t('Updated to v{0} — restarting VODKA…', '0.7.1'), code)
+    assert.equal(backendText(restart), t('Updated to v{0} — restarting CAIPIRINHA…', '0.7.1'), code)
   }
   await setLanguage('en', null)
 })
@@ -1773,12 +1784,12 @@ test('profile labels, dialogs and errors use all 14 catalogs and keep stable opt
     assert.equal(state.profileError('profile-root'), t('The profile must be a JSON object.'))
     assert.equal(state.profileError('profile-name'), t('Use a profile name of 1 to 40 characters.'))
     for (const message of [
-      'Choose a folder outside the VODKA source tree',
-      'Stop the current VODKA operation before installing runtimes',
-      'The VODKA executable needs a parent directory',
+      'Choose a folder outside the CAIPIRINHA source tree',
+      'Stop the current CAIPIRINHA operation before installing runtimes',
+      'The CAIPIRINHA executable needs a parent directory',
     ]) {
       if (code !== 'en') assert.notEqual(t(message), message, code)
-      assert.match(t(message), /VIdra|VODKA/)
+      assert.match(t(message), /CAIPIRINHA/)
     }
     const error = state.profileError('profile-field:' + JSON.stringify([
       'invalid', 'settings.crowd_density', '"55%"', '"50%", "65%"',
@@ -1822,9 +1833,9 @@ test('update progress names a fork version, which has a space, in every language
       await setLanguage(code)
       for (const [sent, key] of [
         ['Fetching checksums for v1.2.1…', 'Fetching checksums for v{0}…'],
-        ['Downloading VIdra v1.2.1…', 'Downloading VIdra v{0}…'],
-        ['Installing VIdra v1.2.1…', 'Installing VIdra v{0}…'],
-        ['Installed VIdra v1.2.1 - restarting...', 'Updated to v{0} — restarting VIdra…'],
+        ['Downloading CAIPIRINHA v1.2.1…', 'Downloading CAIPIRINHA v{0}…'],
+        ['Installing CAIPIRINHA v1.2.1…', 'Installing CAIPIRINHA v{0}…'],
+        ['Installed CAIPIRINHA v1.2.1 - restarting...', 'Updated to v{0} — restarting CAIPIRINHA…'],
       ]) assert.equal(backendText(sent), t(key, '1.2.1'), code)
     }
   } finally { await setLanguage('en') }

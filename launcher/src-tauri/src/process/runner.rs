@@ -497,13 +497,13 @@ impl Runner {
         }
         if report.diagnostics.preparation.console_rejected {
             anyhow::bail!(
-                "The selected vodka-continued.exe is from an older release that does not support --console. Choose the bundled vodka-continued.exe in Settings → Launcher → Folders → VODKA core."
+                "The selected vodka-continued.exe is from an older release that does not support --console. Choose the bundled vodka-continued.exe in Settings → Launcher → Folders → CAIPIRINHA core."
             );
         }
         if report.unknown_prepare {
             ensure!(
                 mode != "balanced",
-                "Balanced requires a newer VODKA core. Update or choose Fast or Full."
+                "Balanced requires a newer CAIPIRINHA core. Update or choose Fast or Full."
             );
         }
         Ok(report.unknown_prepare)
@@ -607,7 +607,8 @@ impl Runner {
                 diagnostics.observe(output.status.kind, line, &lower);
                 if crate::platform::WRAPPED && output.status.kind == Kind::Shaders {
                     if log_file.is_none()
-                        && let Some(path) = line.text.strip_prefix("VODKA log: ")
+                        && let Some(path) = line.text.strip_prefix("CAIPIRINHA log: ")
+                            .or_else(|| line.text.strip_prefix("VODKA log: "))
                     {
                         let trimmed = path.trim();
                         if !trimmed.is_empty() {

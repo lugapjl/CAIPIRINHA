@@ -59,7 +59,7 @@ layout() {
     for candidate in "$bin"/[dD]3[dD][cC][oO][mM][pP][iI][lL][eE][rR]_47.[dD][lL][lL]; do
         [[ -e $candidate || -L $candidate ]] || continue
         [[ ! -e $compiler || $compiler -ef $candidate ]] ||
-            die "Multiple copies of d3dcompiler_47.dll in $bin. Use a clean VODKA folder."
+            die "Multiple copies of d3dcompiler_47.dll in $bin. Use a clean CAIPIRINHA folder."
         compiler=$candidate
     done
     compiler_sha=3e56c1a0867aa04cbca948b3664fcac5d51275865cd044a45a3fd6ce636ee914
@@ -196,7 +196,7 @@ preflight() {
     done
     runner_paths
     if ! matches_hash "$compiler" "$compiler_sha"; then
-        [[ ! -e $compiler && ! -L $compiler ]] || die "Unexpected compiler at $compiler. Use a clean VODKA folder."
+        [[ ! -e $compiler && ! -L $compiler ]] || die "Unexpected compiler at $compiler. Use a clean CAIPIRINHA folder."
         matches_hash "$WINEPREFIX/drive_c/windows/system32/d3dcompiler_47.dll" "$compiler_sha" ||
             matches_hash "$WINEPREFIX/pfx/drive_c/windows/system32/d3dcompiler_47.dll" "$compiler_sha" ||
             die 'Missing Microsoft shader compiler. Run bash linux/setup.sh --install-compiler.'

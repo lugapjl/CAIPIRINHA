@@ -1,4 +1,4 @@
-# VIdra | Comparação de CPU, RAM e streaming
+# CAIPIRINHA | Comparação de CPU, RAM e streaming
 
 Para validar a gravação no Windows, ative a comparação automática, selecione somente **Agrupar varreduras das filas** e use uma passagem por cenário. Verifique se o controle e o experimento terminaram. Uma falha de acesso ao trocar `run.tmp` por `run.json` permite uma nova tentativa automática. Preserve também a pasta da tentativa que falhou.
 

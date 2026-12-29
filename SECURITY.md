@@ -8,8 +8,8 @@ Before sharing logs, remove usernames, local paths, account identifiers, save da
 
 ## Scope
 
-VIdra is a community continuation built on VODKA Continued. Reports about the upstream runtime should include the VIdra version and whether the issue also occurs with an unmodified upstream build. Third-party libraries and optional add-ons may have their own security policies.
+CAIPIRINHA is a community continuation built on VODKA Continued. Reports about the upstream runtime should include the CAIPIRINHA version and whether the issue also occurs with an unmodified upstream build. Third-party libraries and optional add-ons may have their own security policies.
 
 ## Supported versions
 
-Security fixes target the latest published VIdra release and the default branch. Older releases may not receive backports.
+Security fixes target the latest published CAIPIRINHA release and the default branch. Older releases may not receive backports.

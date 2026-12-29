@@ -9,7 +9,7 @@ use {
 };
 
 #[cfg(target_os = "linux")]
-pub(crate) const NAME: &str = "Vodka Continued.desktop";
+pub(crate) const NAME: &str = "CAIPIRINHA.desktop";
 #[cfg(target_os = "linux")]
 pub(crate) const ALTERNATE: Option<&str> = None;
 
@@ -43,7 +43,7 @@ fn desktop_entry(exe: &Path) -> Result<String> {
     }
     let dir = dir.replace('\\', r"\\").replace(' ', r"\s");
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=Vodka Continued\nExec=\"{quoted}\" {ARG}\nPath={dir}\nTerminal=false\nX-VODKA-QuickPlay=true\n"
+        "[Desktop Entry]\nType=Application\nName=CAIPIRINHA\nIcon={dir}/icon.png\nExec=\"{quoted}\" {ARG}\nPath={dir}\nTerminal=false\nX-VODKA-QuickPlay=true\n"
     ))
 }
 
@@ -166,6 +166,7 @@ mod tests {
     fn escapes_desktop_fields_without_a_shell() {
         let entry = desktop_entry(Path::new("/Games 100/$HOME/\"VODKA\"")).unwrap();
         assert!(entry.contains("Exec=\"/Games 100/\\\\$HOME/\\\\\"VODKA\\\\\"\" --play\n"));
+        assert!(entry.contains("Name=CAIPIRINHA\nIcon=/Games\\s100/$HOME/icon.png\n"));
         assert!(entry.contains("Path=/Games\\s100/$HOME\n"));
         assert!(
             desktop_entry(Path::new("/Games 100%/launcher"))

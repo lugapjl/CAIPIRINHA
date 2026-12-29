@@ -163,7 +163,7 @@ function getTopbarSubtitle(tab: Tab = 'Settings'): string {
     case 'Benchmark':
       return t('Measure frame rates with VIrage and compare runs.')
     case 'Saves':
-      return t('VIdra backs up your saves before every import or update.')
+      return t('CAIPIRINHA backs up your saves before every import or update.')
     case 'Logs':
       return ''
   }
@@ -1076,7 +1076,7 @@ function mountShell(): void {
   listenForClose()
   window.addEventListener('resize', fitShell)
   void document.fonts.ready.then(fitShell)
-  const hubTitle = tx('Open VIdra on GitHub')
+  const hubTitle = tx('Open CAIPIRINHA on GitHub')
   closeDropdown(app)
   app.innerHTML = `
     <div class="app-frame" id="app-frame" data-home="false">
@@ -1089,7 +1089,7 @@ function mountShell(): void {
       </div>
 
       <header class="top" data-tauri-drag-region>
-        <div class="brand" data-tauri-drag-region><img class="brand-mark" src="/brand/icon.svg" alt="" width="36" height="36" draggable="false"><b data-tauri-drag-region>VIdra</b></div>
+        <div class="brand" data-tauri-drag-region><img class="brand-mark" src="/brand/icon.png" alt="" width="36" height="36" draggable="false"><b data-tauri-drag-region>CAIPIRINHA</b></div>
         <nav class="nav" role="tablist" aria-label="${tx('Primary views')}">
           <span class="slab"></span>
           ${primary.map(id => `<button class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="page-${id}"

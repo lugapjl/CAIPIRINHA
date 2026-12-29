@@ -596,7 +596,7 @@ pub(super) fn write_report(dir: &Path, meta: &Metadata, frames: &[FrameContext])
     use std::fmt::Write as _;
     let setting = |key: &str| meta.settings.get(key).map_or("—", String::as_str);
     let mut doc = format!(
-        "# VIdra | {}\n\n**{}** · {} · repetição {} · {}\n\n",
+        "# CAIPIRINHA | {}\n\n**{}** · {} · repetição {} · {}\n\n",
         meta.track,
         check_mode(meta),
         meta.status,

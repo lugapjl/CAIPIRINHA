@@ -137,7 +137,7 @@ function experimentCount(): number {
 function blocked(): string {
   if (page.compareExperiments && !experimentCount()) return t('Select at least one experiment.')
   if (!state.config.paths.gameDir || !state.config.paths.larpExe || !state.config.paths.dataDir) {
-    return t('Choose the game, VIdra and data folders in Settings first.')
+    return t('Choose the game, CAIPIRINHA and data folders in Settings first.')
   }
   if (state.process?.active && state.process.kind === 'shaders') return t('Wait for shader preparation to finish.')
   if (isBusyProcess()) return t('Close the game before starting VIrage.')
@@ -349,7 +349,7 @@ function renderOptions(disabled: boolean): string {
       ${switchRow('traceCpu', 'Trace CPU threads and slow submissions', page.traceCpu, disabled || page.compareExperiments)}
       ${page.traceCpu ? `<p class="setting-desc">${tx('CPU tracing is for diagnosis only.')}</p>` : ''}
       <p class="setting-desc">${tx('Frame generation is always off: VIrage measures rendered frames only.')}</p>
-      <p class="setting-desc">${tx('These switches apply only to benchmarks. Each run saves a VIdra.md report in its folder.')}</p>
+      <p class="setting-desc">${tx('These switches apply only to benchmarks. Each run saves a Markdown report in its folder.')}</p>
     </div>
   </section>`
 }
@@ -491,7 +491,7 @@ function renderDetail(run: BenchmarkRun): string {
       ? `<h3>${tx('System snapshot')}</h3><dl class="bench-facts">${hostFacts.map(([label, value]) => `<dt>${tx(label)}</dt><dd>${esc(value!)}</dd>`).join('')}</dl>`
     : ''
   return `<tr class="bench-detail" id="bench-run-${esc(run.id)}"><td colspan="7"><div class="bench-detail-body">
-    <p>${esc(run.adapter ?? t('Unknown graphics card'))} · VIdra ${esc(run.vodka)} · VIrage ${esc(run.virage)}</p>
+    <p>${esc(run.adapter ?? t('Unknown graphics card'))} · CAIPIRINHA ${esc(run.vodka)} · VIrage ${esc(run.virage)}</p>
     ${run.duration !== null ? `<p>${tx('Duration: {0} s', run.duration)}</p>` : ''}
     ${run.message ? `<p class="bench-error">${esc(backendText(run.message))}</p>` : ''}
     ${run.status === 'complete' && !run.warmup && exclusion(run) ? `<p class="bench-error">${tx(exclusion(run)!)}</p>` : ''}

@@ -46,7 +46,7 @@ pub fn find_saves(
     // contact another machine.
     let found = own_candidates(configs, launcher)
         .into_iter()
-        .map(|dir| (dir, "Another VODKA folder".to_owned()))
+        .map(|dir| (dir, "Another CAIPIRINHA folder".to_owned()))
         .chain(crate::platform::save_candidates());
     candidates.extend(found.filter(|(dir, _)| fixed_drive(dir)));
     collect_sources(current, candidates, extra)

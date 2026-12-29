@@ -779,7 +779,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
             "Incompatible lighting-tile shaders: pre-v0.9.0 shaders use an 8-bit tile layout. \
              This v0.9.0+ vodka-continued.exe uses a 9-bit wide-tile layout. Mixing them causes horizontal \
              shadow striping and broken lighting. Restore vodka-continued.exe and shader-replace/ together \
-             from the same complete VODKA release. Folder {}. Affected files: {}",
+             from the same complete CAIPIRINHA release. Folder {}. Affected files: {}",
             dir.display(), legacy.join(", ")
         ));
     }

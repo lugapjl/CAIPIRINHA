@@ -1,19 +1,19 @@
-# VIdra
+# <img src="launcher/public/brand/icon.png" width="48" alt=""> CAIPIRINHA
 
 > **Next release is in preparation.** The refreshed launcher layout is awaiting visual review. Experimental runtime options and benchmark diagnostics are being evaluated; no general FPS improvement is claimed without comparable measurements. The `vidra-1.0.5` tag is the baseline used for this review.
 
 > **Validation status:** the benchmark-specific frontend tests pass, but the full launcher test suite has a catalog coverage failure that needs review. The benchmark runner has also reported a locked `virage.dll` during cleanup.
 
-VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
+CAIPIRINHA is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
 
-VIdra is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
+CAIPIRINHA is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
 
 > [!IMPORTANT]
-> The upstream results below are from one RTX 4070 SUPER PC. The local VIdra baseline is from one Ryzen 5 5500 / RTX 2060 12 GB PC. Neither result predicts performance on other hardware. Back up your saves before you try it, and see [Good to know](#good-to-know).
+> The upstream results below are from one RTX 4070 SUPER PC. The local CAIPIRINHA baseline is from one Ryzen 5 5500 / RTX 2060 12 GB PC. Neither result predicts performance on other hardware. Back up your saves before you try it, and see [Good to know](#good-to-know).
 
-**[VIdra downloads](https://github.com/luisgabriel-eng/VIdra/releases)** · **[VIdra issue tracker](https://github.com/luisgabriel-eng/VIdra/issues)** · **[Guide to settings, HDR, mods and Linux](docs/vodka-guide.md)**
+**[CAIPIRINHA downloads](https://github.com/luisgabriel-eng/VIdra/releases)** · **[CAIPIRINHA issue tracker](https://github.com/luisgabriel-eng/VIdra/issues)** · **[Guide to settings, HDR, mods and Linux](docs/vodka-guide.md)**
 
-Source releases and binary packages are published through the [VIdra releases page](https://github.com/luisgabriel-eng/VIdra/releases). Packages from upstream downloads keep the original launcher branding and do not contain VIdra's launcher or overlay changes.
+Source releases and binary packages are published through the [CAIPIRINHA releases page](https://github.com/luisgabriel-eng/VIdra/releases). Packages from upstream downloads keep the original launcher branding and do not contain CAIPIRINHA's launcher or overlay changes.
 
 ## Project status
 
@@ -31,7 +31,7 @@ The main goals are:
 
 Measured with [VIrage](https://github.com/VIrage-bench/VIrage) 0.7.3, which flies the same fixed routes on every PC. You can run it too: **System → Benchmark** in the launcher, with **VIrage Reference**, three repeats, a warm-up run and the uncapped frame rate.
 
-Upstream Vodka Continued 1.0.0 on RTX 4070 SUPER (12 GB, driver 621.47), Ryzen 9 7900X3D, 32 GB RAM, Windows 11 at 2560×1440, Series X, DLSS Quality, **Neural Rendering on**, Reflex and Frame Warp on. Frame generation and the frame rate limit are off, so these are rendered frames only. These figures do not measure the VIdra launcher or the user's hardware.
+Upstream Vodka Continued 1.0.0 on RTX 4070 SUPER (12 GB, driver 621.47), Ryzen 9 7900X3D, 32 GB RAM, Windows 11 at 2560×1440, Series X, DLSS Quality, **Neural Rendering on**, Reflex and Frame Warp on. Frame generation and the frame rate limit are off, so these are rendered frames only. These figures do not measure the CAIPIRINHA launcher or the user's hardware.
 
 | Route | Average FPS | 1% low |
 | --- | ---: | ---: |
@@ -45,9 +45,9 @@ Upstream Vodka Continued 1.0.0 on RTX 4070 SUPER (12 GB, driver 621.47), Ryzen 9
 
 Each figure is the median of three runs after a warm-up. The three averages for the whole track were 42.3, 42.2 and 42.0 FPS. The 1% low is 1000 divided by the mean of the slowest 1% of frame times in milliseconds. In 22 minutes of measured flight, 26 frames took longer than 50 ms and 2 longer than 100 ms, most of them in Fast Drive. This is one PC. It is not a comparison with the original.
 
-### Local VIdra baseline: Ryzen 5 5500 and RTX 2060 12 GB
+### Local CAIPIRINHA baseline: Ryzen 5 5500 and RTX 2060 12 GB
 
-These are the user's VIdra 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at 1920×1080 on Series S with the Atlantic Coast route. Each mode has one warm-up and three measured runs. Frame generation was off. The game reported DLSS Balanced or Ultra Performance; other game settings were held to the captured profile. These are baseline results from before the next code changes, not a measurement of a performance improvement.
+These are the user's benchmark captures from the original 1.0.5 build on Windows 11, 16 GB RAM, at 1920×1080 on Series S with the Atlantic Coast route. Each mode has one warm-up and three measured runs. Frame generation was off. The game reported DLSS Balanced or Ultra Performance; other game settings were held to the captured profile. These are baseline results from before the next code changes, not a measurement of a performance improvement.
 
 | DLSS mode | Average FPS | Average frame time p50 | Average p95 | Average p99 |
 | --- | ---: | ---: | ---: | ---: |
@@ -112,10 +112,10 @@ Each line says where the change comes from. **This fork** marks our own work. A 
 
 ### The launcher
 
-- VIdra identity. The launcher uses a graphite and silver palette, the **VI** mark, and a caipirinha illustration on its home screen. The layout remains subject to visual review. (this fork)
+- CAIPIRINHA identity. The launcher uses a graphite and silver palette, a silver lime slice, and a caipirinha illustration on its home screen. The layout remains subject to visual review. (this fork)
 - All pages are one long page. You scroll from **Play** through **Settings**, **Saves** and **Mods** to **System** without a stop, and the menu shows where you are. **Settings → Launcher → One long page** switches back to separate pages. (this fork)
-- The VIdra graphite theme is the default. The other launcher themes remain available. (this fork)
-- The VIdra wordmark and icon are used by the launcher. Existing executable names and runtime paths stay in place so installation and update behavior remain compatible. (this fork)
+- The CAIPIRINHA graphite theme is the default. The other launcher themes remain available. (this fork)
+- The CAIPIRINHA wordmark and icon are used by the launcher. Existing executable names and runtime paths stay in place so installation and update behavior remain compatible. (this fork)
 - Links to the original's website, chat and donation page are gone. **GTA Hub** at the top right opens this project. (this fork)
 - The panels in the game match the launcher: the performance panel (**F9**), the settings (**F10**) and the messages at the top of the picture. (this fork)
 - **Settings → Game → Quit Game in the pause menu** adds that entry to the game's own menu. It is off by default. When you turn it on, the launcher asks and then downloads two add-ons by other authors from their own pages: [NativeQuit](https://github.com/0xAuro/NativeQuit) 0.4.4 by 0xAuro and the mod loader [VISE](https://github.com/letilav0/VISE) 0.9.10 by letilav0. They are not part of this package. VISE is set up so that frame generation keeps working. Windows only. (this fork)
@@ -193,7 +193,7 @@ Each line says where the change comes from. **This fork** marks our own work. A 
 
 ### Launcher and overlay
 
-- The launcher checks the configured VIdra GitHub releases endpoint. Upstream VODKA packages do not contain the VIdra launcher branding. (this fork)
+- The launcher checks the configured CAIPIRINHA GitHub releases endpoint. Upstream VODKA packages do not contain the CAIPIRINHA launcher branding. (this fork)
 - The estimate of video memory learns from your last run, if that run used more than expected. It never goes down because of it. (this fork)
 - If your last run with the same settings ran short of memory, the launcher shows a tight fit. (this fork)
 - With **Ultrawide** on and **Resolution** on **Auto**, the estimate uses the size set in `uw-options.ini` and not the whole display. (this fork)
@@ -288,15 +288,15 @@ This fork's builds do not use the performance profile that the original's builds
 
 ## Install the upstream runtime
 
-The steps below install the upstream runtime files. To use VIdra's launcher name, icon and palette, build the launcher from this checkout after installing the runtime.
+The steps below install the upstream runtime files. To use CAIPIRINHA's launcher name, icon and palette, build the launcher from this checkout after installing the runtime.
 
 You need a working VODKA folder. If you have none, follow the [quick start in the guide](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/branch/main/docs/vodka-guide.md#quick-start) with the files from this fork.
 
 1. Close the game and the launcher.
-2. Copy your VODKA folder, your saves and your launcher settings to a safe place. **Settings → Launcher → Folders** shows where your saves are. The launcher settings are in `launcher-config.json`, in `%APPDATA%\app.skuza.vodka` or beside the launcher.
+2. Copy your CAIPIRINHA folder, your saves and your launcher settings to a safe place. **Settings → Launcher → Folders** shows where your saves are. The launcher settings are in `launcher-config.json`, in `%APPDATA%\app.skuza.vodka` or beside the launcher.
 3. Download `VIdra-win64.zip` and `SHA256SUMS.txt` from the [releases page](https://github.com/luisgabriel-eng/VIdra/releases). Compare the checksum with `Get-FileHash -Algorithm SHA256 .\VIdra-win64.zip`.
-4. Extract the ZIP over your VODKA folder and replace the files. Your runtimes and mods stay in place.
-5. Start `vodka-continued-launcher.exe` from that folder. It should show **v1.0.5**.
+4. Extract the ZIP over your CAIPIRINHA folder and replace the files. Your runtimes and mods stay in place.
+5. Start `vodka-continued-launcher.exe` from that folder. It should show **v1.0.6**.
 6. Delete `vodka.exe` and `vodka-launcher.exe` if they are still in the folder. They are the old programs under their old names. Point your own shortcuts, and anything that watches for `vodka.exe`, to the new names. If you raised the driver's shader heap or chose the graphics card for `vodka.exe`, **System → Health** offers it again for the new name.
 
 **Coming from the original or from an earlier version of this fork, install this one by hand once.** The project's address has changed, and the older launchers only look at the old one. They do not show this update.
@@ -344,7 +344,7 @@ Details are in the [guide](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/
 
 ## Project and license
 
-VIdra is an open-source continuation of the original VODKA project by skuza. Its technical lineage is VODKA → VODKA Continued → LARP, with VIdra adding launcher branding, overlay styling, benchmark diagnostics and experimental runtime work on top of that base. VIdra is not an official VODKA release, and the original project does not support this customization. LARP and VODKA Continued retain their own upstream authorship and license notices.
+CAIPIRINHA is an open-source continuation of the original VODKA project by skuza. Its technical lineage is VODKA → VODKA Continued → LARP, with CAIPIRINHA adding launcher branding, overlay styling, benchmark diagnostics and experimental runtime work on top of that base. CAIPIRINHA is not an official VODKA release, and the original project does not support this customization. LARP and VODKA Continued retain their own upstream authorship and license notices.
 
 The licence is **GPL-3.0-or-later**, as for the original. See [LICENSE](https://git.gtahub.st/ClemEsBot1/vodka-continued/src/branch/main/LICENSE). The licence texts of bundled libraries are in the `licenses` folder of the package.
 

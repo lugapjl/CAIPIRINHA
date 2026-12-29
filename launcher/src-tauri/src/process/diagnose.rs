@@ -204,7 +204,7 @@ pub(super) fn hardware_error_hint(
     let hint = (matches!(code.map(|c| c as u32), Some(0xC000_0005 | 0xC000_001D))
         && card.as_ref().is_none_or(|card| HARDWARE_CRASHES.contains(&card.id)))
         .then(recent_errors)?
-        .then_some("VODKA crashed, and Windows logged CPU or RAM hardware errors (WHEA-Logger) in the last 24 hours. An unstable CPU or RAM (overclock, XMP/EXPO, PBO) can cause such crashes. Reset the BIOS to defaults or lower the CPU clock, then try again. Review the PC checks in System.")?;
+        .then_some("CAIPIRINHA crashed, and Windows logged CPU or RAM hardware errors (WHEA-Logger) in the last 24 hours. An unstable CPU or RAM (overclock, XMP/EXPO, PBO) can cause such crashes. Reset the BIOS to defaults or lower the CPU clock, then try again. Review the PC checks in System.")?;
     if let Some(card) = card {
         card.step_before_report(hint);
     }
@@ -223,7 +223,7 @@ pub(super) fn diagnose_panic(kind: Kind, code: Option<i32>, panic: &str) -> Stri
         at.push('…');
     }
     format!(
-        "{} stopped on an internal VODKA error{code}: {at}. Update VODKA to the latest version; if it still happens, report it on GitHub with your logs (System → Logs → Open Logs Folder).",
+        "{} stopped on an internal CAIPIRINHA error{code}: {at}. Update CAIPIRINHA to the latest version; if it still happens, report it on GitHub with your logs (System → Logs → Open Logs Folder).",
         kind.label()
     )
 }
@@ -383,7 +383,7 @@ pub(super) fn diagnose_run(
         && let Some(import) = loader_failure_header(crash_tail).and_then(trapped_import)
     {
         return format!(
-            "VODKA could not resolve the import {import} (0xC0000409). See launcher.log for details."
+            "CAIPIRINHA could not resolve the import {import} (0xC0000409). See launcher.log for details."
         );
     }
     // d3d12x::host_gpu_failed exits with DEVICE_REMOVED even when the

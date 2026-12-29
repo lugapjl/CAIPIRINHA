@@ -122,17 +122,17 @@ test('all launcher catalogs cover the native navigation and pairing messages', a
   const hint = native.match(/"(The selected vodka-continued\.exe is from an older release[^"]+)"/)[1]
   for (const file of files) {
     const { default: catalog } = await import(new URL(file, dir))
-    assert.ok((catalog[hint] ?? catalog[hint.replaceAll('VODKA', 'VIdra')])?.includes('--console'), file)
+    assert.ok((catalog[hint] ?? catalog[hint.replaceAll('VODKA', 'CAIPIRINHA')])?.includes('--console'), file)
     for (const message of [
       'Check the VODKA core in Settings → Launcher → Folders.',
       'That is the launcher itself. Check the VODKA core in Settings → Launcher → Folders.',
       'Choose the VODKA core in Settings → Launcher → Folders first.',
       'Choose the data directory in Settings → Launcher → Folders first.',
       'Choose the game folder in Settings → Launcher → Folders first.',
-    ]) assert.ok(catalog[message] ?? catalog[message.replaceAll('VODKA', 'VIdra')], file + ' ' + message)
+    ]) assert.ok(catalog[message] ?? catalog[message.replaceAll('VODKA', 'CAIPIRINHA')], file + ' ' + message)
     for (const dest of ['System → Health → Remove foreign shaders', 'System → Runtimes', 'System → Logs → Open Logs Folder',
       'Settings → Graphics → Frame generation → Unlock frame generation', 'Settings → Launcher → Folders → VODKA core']) {
-      assert.ok(Object.keys(catalog).some(key => key.includes(dest) || key.includes(dest.replaceAll('VODKA', 'VIdra'))), file + ' ' + dest)
+      assert.ok(Object.keys(catalog).some(key => key.includes(dest) || key.includes(dest.replaceAll('VODKA', 'CAIPIRINHA'))), file + ' ' + dest)
     }
   }
 })

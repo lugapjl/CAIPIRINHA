@@ -177,8 +177,8 @@ function Prepare-Release {
     $current = [regex]::Match($currentText, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
     $version = Read-Host "New stable version (current: $current; format X.Y.Z)"
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Enter a stable version such as 1.0.3.' }
-    $title = Read-Host 'Short release title (Enter for VIdra release)'
-    if ([string]::IsNullOrWhiteSpace($title)) { $title = 'VIdra release' }
+    $title = Read-Host 'Short release title (Enter for CAIPIRINHA release)'
+    if ([string]::IsNullOrWhiteSpace($title)) { $title = 'CAIPIRINHA release' }
     $notes = Read-Host 'One-line release note (optional)'
     Update-ReleaseVersions $version $title $notes
     Build-Both
@@ -190,7 +190,7 @@ function Prepare-Release {
 
 do {
     Write-Host ''
-    Write-Host 'VIdra project builder'
+    Write-Host 'CAIPIRINHA project builder'
     Write-Host '1. Compile launcher only'
     Write-Host '2. Compile runtime only'
     Write-Host '3. Compile both and prepare package'

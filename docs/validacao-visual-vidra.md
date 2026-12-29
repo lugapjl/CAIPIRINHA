@@ -1,4 +1,4 @@
-# Validação da interface VIdra
+# Validação da interface CAIPIRINHA
 
 Esta é uma lista de verificação para a build de teste, não uma aprovação de desempenho.
 

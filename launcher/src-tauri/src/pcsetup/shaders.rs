@@ -118,9 +118,9 @@ fn old_selected_folder(setting: &Path, variable: Option<PathBuf>, root: &Path, k
     if let Some(selected) = variable {
         let dir: &Path = if setting.as_os_str().is_empty() { &selected } else { setting };
         let next = if dir == selected {
-            "The environment variable LARP_SHADER_REPLACE selects it. Remove the variable and restart VODKA to use the bundled shaders."
+            "The environment variable LARP_SHADER_REPLACE selects it. Remove the variable and restart CAIPIRINHA to use the bundled shaders."
         } else {
-            "The setting selects it, and the environment variable LARP_SHADER_REPLACE selects another folder. Clear the setting, remove the variable and restart VODKA to use the bundled shaders."
+            "The setting selects it, and the environment variable LARP_SHADER_REPLACE selects another folder. Clear the setting, remove the variable and restart CAIPIRINHA to use the bundled shaders."
         };
         return has_old_tile_shaders(dir, known).then(|| old_folder(dir, next));
     }
@@ -134,7 +134,7 @@ fn old_selected_folder(setting: &Path, variable: Option<PathBuf>, root: &Path, k
 pub(crate) fn ensure_bundled_shaders(root: &Path) -> Result<()> {
     if let Some(dir) = environment_override() {
         anyhow::bail!(
-            "The environment variable LARP_SHADER_REPLACE selects the shader folder {}. Remove the variable and restart VODKA to use the bundled shaders.",
+            "The environment variable LARP_SHADER_REPLACE selects the shader folder {}. Remove the variable and restart CAIPIRINHA to use the bundled shaders.",
             dir.display()
         );
     }
@@ -144,14 +144,14 @@ pub(crate) fn ensure_bundled_shaders(root: &Path) -> Result<()> {
 fn ensure_bundled(dir: &Path) -> Result<()> {
     anyhow::ensure!(
         super::bundled_pack_complete(dir, super::SHADER_PACK_SHA256),
-        "The bundled shaders are not complete. Extract the complete VODKA release again."
+        "The bundled shaders are not complete. Extract the complete CAIPIRINHA release again."
     );
     Ok(())
 }
 
 fn old_folder(dir: &Path, next: &str) -> Check {
     Check::new("shader-folder", "Shader replacements", Status::Bad, format!(
-        "The selected shader folder {} holds files from an older VODKA release. This version cannot start with them, \
+        "The selected shader folder {} holds files from an older CAIPIRINHA release. This version cannot start with them, \
          and reinstalling does not change the setting. {next}",
         dir.display()
     ))
@@ -169,7 +169,7 @@ fn old_custom_folder(dir: &Path, root: &Path, known: &KnownFiles, complete: impl
     Some(if complete(&bundled) {
         old_folder(dir, "Switch to the bundled shaders to play. The old folder is kept.").fix("Use bundled shaders", false, false)
     } else {
-        old_folder(dir, "Extract the complete VODKA release again to restore the bundled shaders, then switch to them.")
+        old_folder(dir, "Extract the complete CAIPIRINHA release again to restore the bundled shaders, then switch to them.")
     })
 }
 
@@ -267,7 +267,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
             )
         } else {
             format!(
-                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only VODKA's shipped shaders remain."
+                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only CAIPIRINHA's shipped shaders remain."
             )
         };
         let status = if audit.has_victory_marker || audit.foreign_dxil > 0 {
@@ -287,9 +287,9 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
             title,
             Status::Bad,
             if crate::platform::WRAPPED {
-                "The shader-replace folder has no VODKA shader files. Restore shader-replace from the matching Linux archive."
+                "The shader-replace folder has no CAIPIRINHA shader files. Restore shader-replace from the matching Linux archive."
             } else {
-                "The shader-replace folder has no VODKA shader files. Extract shader-replace again from the complete release archive."
+                "The shader-replace folder has no CAIPIRINHA shader files. Extract shader-replace again from the complete release archive."
             },
         );
     }
@@ -306,7 +306,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
             Status::Warn,
             format!(
                 "Incomplete bundled shader pack ({missing} missing) in {}. This is the shader-replace folder next to the selected vodka-continued.exe: \
-                 restore it from the matching VODKA release, or select the vodka-continued.exe of the new release in Settings → Launcher → Folders → VODKA core. Missing files: {names}",
+                 restore it from the matching CAIPIRINHA release, or select the vodka-continued.exe of the new release in Settings → Launcher → Folders → CAIPIRINHA core. Missing files: {names}",
                 dir.display()
             ),
         );
@@ -316,7 +316,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
         title,
         Status::Ok,
         format!(
-            "Clean ({} VODKA shader files, no foreign shader packs).",
+            "Clean ({} CAIPIRINHA shader files, no foreign shader packs).",
             audit.vodka_files
         ),
     )
@@ -428,7 +428,7 @@ mod tests {
                 fs::remove_dir_all(&bundled).unwrap();
             }
             let check = find(&old, false).unwrap();
-            assert!(check.fix.is_none() && check.detail.contains("Extract the complete VODKA release"));
+            assert!(check.fix.is_none() && check.detail.contains("Extract the complete CAIPIRINHA release"));
         }
         // Names alone do not make the pack of this release.
         fs::create_dir_all(bundled.join("nvidia-od")).unwrap();
@@ -687,7 +687,7 @@ mod tests {
         assert!(msg.contains("Removed 2"), "{msg}");
         assert!(
             dir.join(shipped).is_file(),
-            "VODKA's shipped file must remain"
+            "CAIPIRINHA's shipped file must remain"
         );
         assert!(!dir.join(".shader-pack-version").exists());
         assert!(!dir.join("a53a7977fe762268.compute.dxil").exists());

@@ -35,4 +35,4 @@ if (-not $script:received.SkipFrontendBuild -or -not $script:received.OutputDire
 }
 Build-Both
 if ($script:received.OutputDirectory) { throw 'Normal builds must retain the default destination.' }
-Write-Host 'VIdra Manager checks passed.'
+Write-Host 'CAIPIRINHA Manager checks passed.'

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repack a staged VODKA Windows portable release for x86-64 Linux."""
+"""Repack a staged CAIPIRINHA Windows portable release for x86-64 Linux."""
 
 import argparse
 import gzip
@@ -116,6 +116,7 @@ def package(root: Path, output: Path, native: Path, sha256: str,
     files = payload(root)
     check_identity(files["vodka-continued.exe"].read_bytes(), build_id)
     files[LAUNCHER] = native
+    files["icon.png"] = checked(Path(__file__).resolve().parents[1] / "launcher/public/brand/icon.png")
     if native.resolve() == output.resolve():
         raise ValueError("Choose a separate output for the Linux archive")
     if root.resolve() in output.resolve().parents:

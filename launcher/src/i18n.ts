@@ -87,7 +87,7 @@ export function listSeparator(): string {
 export function t(source: string, ...args: (string | number)[]): string {
   // Native diagnostics may still use the upstream name while catalogs use
   // the fork name. Only use the alias if it is an exact catalog entry.
-  const alias = source.replace(/\bVODKA\b/g, 'VIdra')
+  const alias = source.replace(/\b(?:VODKA|VIdra)\b/g, 'CAIPIRINHA')
   const text = Object.hasOwn(messages, source) ? messages[source]
     : Object.hasOwn(messages, alias) ? messages[alias] : source
   if (!args.length) return text

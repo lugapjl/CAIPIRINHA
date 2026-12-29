@@ -31,9 +31,9 @@ use ::windows::{
 };
 use anyhow::{Context, Result, ensure};
 
-pub(crate) const NAME: &str = "Vodka Continued.lnk";
-pub(crate) const ALTERNATE: Option<&str> = Some("Vodka Continued (quick play).lnk");
-const PLAY: &str = "Play VODKA";
+pub(crate) const NAME: &str = "CAIPIRINHA.lnk";
+pub(crate) const ALTERNATE: Option<&str> = Some("CAIPIRINHA (quick play).lnk");
+const PLAY: &str = "Play CAIPIRINHA";
 
 fn with_link<T>(action: impl FnOnce(&IShellLinkW, &IPersistFile) -> Result<T>) -> Result<T> {
     struct Apartment;

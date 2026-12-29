@@ -1,4 +1,6 @@
-# VIdra — próximo release (rascunho)
+# CAIPIRINHA — próximo release (rascunho)
+
+A nova identidade visual usa uma rodela de limão prateada no launcher, nos atalhos, nos executáveis e nos overlays. Os caminhos dos saves e os nomes dos executáveis continuam iguais.
 
 > **Não publicar ainda.** Este documento reúne alterações desde a tag `vidra-1.0.5`, incluindo trabalho que ainda está na branch de desenvolvimento. A versão, o conteúdo final e o layout dependem de revisão. Não há build ou pacote de release validado nesta etapa.
 
@@ -24,14 +26,14 @@
 
 ## Correções já integradas à main
 
-- Mensagens internas com texto antigo podem usar a tradução correspondente do VIdra quando houver uma entrada exata.
+- Mensagens internas com texto antigo podem usar a tradução correspondente do CAIPIRINHA quando houver uma entrada exata.
 - O aviso de pacote de shaders ausente reconhece o nome antigo e `VIdra-win64.zip`.
 - O contraste do gradiente no tema padrão foi aumentado.
 - Documentação de linhagem, contribuição e segurança atualizada. O projeto continua baseado no VODKA original, no VODKA Continued e na fundação LARP; não inclui arquivos do jogo.
 
 ## Preparação e limites
 
-- O VIdra Manager recebeu uma opção de pacote de teste em diretório separado na branch de desenvolvimento, preservando uma instalação existente.
+- O CAIPIRINHA Manager recebeu uma opção de pacote de teste em diretório separado na branch de desenvolvimento, preservando uma instalação existente.
 - A `main` tem 532 testes de frontend passando e um teste de cobertura de catálogos falhando na última execução registrada. Isso não valida o jogo, o runtime nem um pacote de release.
 - A revisão final do layout, a decisão sobre experimentos, a falha de limpeza do runner, a validação do jogo e a compilação completa permanecem pendentes. Nenhum release ou tag novos foram criados nesta preparação.
 

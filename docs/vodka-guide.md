@@ -12,8 +12,8 @@ VODKA (by **skuza**) is a high-performance standalone Windows x64 fork of `larp`
 
 ## Support
 
-- Problems and questions: [VIdra issues](https://github.com/luisgabriel-eng/VIdra/issues)
-- Code and releases: [VIdra on GitHub](https://github.com/luisgabriel-eng/VIdra)
+- Problems and questions: [CAIPIRINHA issues](https://github.com/luisgabriel-eng/VIdra/issues)
+- Code and releases: [CAIPIRINHA on GitHub](https://github.com/luisgabriel-eng/VIdra)
 
 ## Requirements
 

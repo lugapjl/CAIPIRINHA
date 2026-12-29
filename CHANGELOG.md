@@ -1,6 +1,9 @@
 # Changelog
 
+## 1.0.6 - CAIPIRINHA 1.0.6
 ## Unreleased
+
+- CAIPIRINHA now uses a silver lime slice in the launcher, desktop shortcuts, executable icons and in-game overlays. Existing settings, save paths, executable names and update identifiers are preserved.
 
 - **Release preparation in progress.** The launcher layout still requires visual review; performance improvements are not claimed without comparable measurements.
 - Refreshed the launcher and in-game overlays with a dark, rectangular visual style. Added home shortcuts, graphics status links, a time-based greeting and a caipirinha illustration.
@@ -15,11 +18,11 @@
 - Expanded benchmark runs with configurable variants, repeated passes, CPU-thread and slow-submission tracing, resource snapshots, per-frame queue timings, streaming statistics, version and configuration provenance, and exclusion of unsuitable runs from comparisons.
 - Added guarded descriptor snapshots, transient-table investigation and queue-scheduling instrumentation. The live rendering path still performs resource and synchronization checks; the measured effect and visual correctness require validation.
 - Added benchmark result-write retry handling for a specific access-denied failure during automatic comparisons. This does not repair the separate locked-DLL cleanup error.
-- Updated first-run and Play-page tests for the VIdra branding, keyboard focus restoration, shortcut navigation and benchmark presentation; documented visual and performance regression procedures.
+- Updated first-run and Play-page tests for the CAIPIRINHA branding, keyboard focus restoration, shortcut navigation and benchmark presentation; documented visual and performance regression procedures.
 - Updated repository hygiene and contribution/security information for open-source distribution. Benchmark and generated local output are excluded from Git; existing game files and local data are not included in the repository.
 
 - Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
-- Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
+- Translate legacy native messages using the matching CAIPIRINHA catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
 - Localize missing shader-pack errors for both the old archive name and `VIdra-win64.zip`, preserving the reported folder path.
 - Improved text contrast at the end of the default theme's accent gradient.
 - Release validation remains incomplete: after updating outdated branding expectations and adding the legacy-message fallback, the full launcher frontend test suite still has failures. A benchmark runner cleanup error involving a locked `virage.dll` is also unresolved.
@@ -27,9 +30,9 @@
 
 No new release or version number has been published.
 
-## 1.0.5 - VIdra 1.0.5
+## 1.0.5 - CAIPIRINHA 1.0.5
 ## 1.0.4 - Overlay visual refresh and safer denoiser patch validation.
-## 1.0.3 - VIdra 1.0.3
+## 1.0.3 - CAIPIRINHA 1.0.3
 ## 1.0.2 - Linux package, Quit Game and smoother shadows
 
 - **Quit Game in the pause menu**, under **Settings → Game**. It is off by default and an optional download: the launcher asks first, then fetches [NativeQuit](https://github.com/0xAuro/NativeQuit) by 0xAuro and the mod loader [VISE](https://github.com/letilav0/VISE) by letilav0 from their own release pages and checks both files. It saves, then closes the game. Windows only.
