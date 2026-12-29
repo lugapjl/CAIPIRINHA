@@ -11,6 +11,12 @@
 - In a 3-vs-3 archive comparing early-tail plus grouped descriptor reads, median FPS was 25.71 vs 25.12 on Atlantic and 40.78 vs 41.42 on Abismo Key. Reports do not record prior warm-up; the mixed results do not establish an overall gain.
 - Improved benchmark result persistence and reporting, including retries for temporary Windows file-access failures. A separate locked-DLL cleanup error still needs investigation.
 - Added a separate test-package build option and safeguards around release output directories. Updated documentation on VODKA, VODKA Continued and LARP lineage.
+- Added optional small command batches, a critical-pressure texture-cache limit, adaptive translation and streaming-buffer experiments. These were introduced for measurement and are not enabled as proven optimizations.
+- Expanded benchmark runs with configurable variants, repeated passes, CPU-thread and slow-submission tracing, resource snapshots, per-frame queue timings, streaming statistics, version and configuration provenance, and exclusion of unsuitable runs from comparisons.
+- Added guarded descriptor snapshots, transient-table investigation and queue-scheduling instrumentation. The live rendering path still performs resource and synchronization checks; the measured effect and visual correctness require validation.
+- Added benchmark result-write retry handling for a specific access-denied failure during automatic comparisons. This does not repair the separate locked-DLL cleanup error.
+- Updated first-run and Play-page tests for the VIdra branding, keyboard focus restoration, shortcut navigation and benchmark presentation; documented visual and performance regression procedures.
+- Updated repository hygiene and contribution/security information for open-source distribution. Benchmark and generated local output are excluded from Git; existing game files and local data are not included in the repository.
 
 - Simplified the benchmark screen by hiding unproven experiment toggles and automatic experiment comparison. CPU tracing, graphics variants, warm-up and repetition controls remain available. The underlying experimental code and historical reports remain in place pending further review.
 - Translate legacy native messages using the matching VIdra catalog entry when the original upstream wording has no direct translation. Unknown messages and existing direct translations remain unchanged.
