@@ -33,22 +33,36 @@ The main goals are:
 
 Measured with [VIrage](https://github.com/VIrage-bench/VIrage) 0.7.3, which flies the same fixed routes on every PC. You can run it too: **System → Benchmark** in the launcher, with **VIrage Reference**, three repeats, a warm-up run and the uncapped frame rate.
 
-### Local CAIPIRINHA baseline: Ryzen 5 5500 and RTX 2060 12 GB
+### Local CAIPIRINHA baseline · Ryzen 5 5500 · RTX 2060 12 GB
 
-These are the user's CAIPIRINHA 1.0.5 benchmark captures on Windows 11, 16 GB RAM, at 1920×1080 on Series S with the Atlantic Coast route. Each mode has one warm-up and three measured runs. Frame generation was off. The game reported DLSS Balanced or Ultra Performance; other game settings were held to the captured profile. These are baseline results from before the next code changes, not a measurement of a performance improvement.
+Os dois blocos abaixo usam o mesmo computador, Windows 11 e 16 GB de RAM. Eles ficam separados por perfil de console, mas seguem o mesmo formato para facilitar a comparação. Frame generation ficou desligado.
 
-| DLSS mode | Average FPS | Average frame time p50 | Average p95 | Average p99 |
+#### Series X · cenário Portwatch · 4K
+
+Esta captura usa entrada de 2560×1440 para saída de 3840×2160, DLSS Quality e ray tracing ativo. É uma medição individual, sem três repetições válidas, portanto funciona como referência do cenário pesado e não como média oficial.
+
+| Métrica | Resultado |
+| --- | ---: |
+| FPS registrado | **13 FPS** |
+| 1% low / 0,1% low | 13 / 9 FPS |
+| Frame time exibido | 79,1 ms |
+| Uso da GPU / CPU | 94% / 84% |
+| Uso do sistema inteiro | 92% |
+| RAM / VRAM | 9,6 GB / 7,2 de 10,7 GB |
+| VRAM de ray tracing | 0,4 GB |
+
+O uso elevado da GPU indica que este perfil é predominantemente limitado pela GPU, especialmente pela saída 4K combinada ao ray tracing.
+
+#### Series S · Atlantic · 1080p
+
+Estas são as capturas CAIPIRINHA 1.0.5 em 1920×1080 na rota Atlantic Coast, com um aquecimento e três passagens medidas por modo. Os demais ajustes foram mantidos iguais entre as execuções.
+
+| Modo DLSS | FPS médio | Frame time p50 | p95 | p99 |
 | --- | ---: | ---: | ---: | ---: |
-| Balanced | 24.24 | 40.99 ms | 52.56 ms | 59.67 ms |
-| Ultra Performance | 25.10 | 39.61 ms | 50.70 ms | 57.37 ms |
+| Balanced | **24,24** | 40,99 ms | 52,56 ms | 59,67 ms |
+| Ultra Performance | **25,10** | 39,61 ms | 50,70 ms | 57,37 ms |
 
-Ultra Performance was about 3.5% faster in these runs. That small change suggests that reducing pixel workload alone did not remove the limit, but the captures did not include GPU utilization, so they cannot establish whether the GPU is a bottleneck. The process tree averaged about 1,040–1,055% CPU (roughly 10.4–10.6 logical CPUs at 100% each), while whole-system CPU averaged about 94–95%. System physical RAM peaked around 16.5–16.7 GB of 17.1 GB; the game's working set peaked around 9.5–10 GiB. Runtime-observed VRAM peaked around 4.7–4.9 GB, with no reported memory pressure. The benchmark's `resources.json` VRAM field was zero and is invalid for this capture; it is excluded here. These aggregate counters show host pressure, but do not identify a hot thread or allocation. See [CPU diagnosis](docs/development/performance.md#diagnose-cpu-use-by-thread) before attributing the result to a specific code path.
-
-### Series X · 4K · DLSS Quality · ray tracing
-
-Uma captura individual foi realizada no mesmo computador com Ryzen 5 5500, RTX 2060 12 GB e 16 GB de RAM, usando o perfil Series X, entrada de 2560×1440 para saída de 3840×2160, DLSS Quality e ray tracing ativo. O overlay registrou 13 FPS, 1% low de 13 FPS, 0,1% low de 9 FPS e frame time exibido de 79,1 ms. A GPU estava em 94%, a CPU em 84%, o processo inteiro em 92%, a RAM em 9,6 GB e a VRAM em 7,2 de 10,7 GB. O ray tracing ocupava aproximadamente 0,4 GB de VRAM.
-
-Esta é uma captura isolada, sem três repetições válidas, portanto serve como referência do cenário pesado de Portwatch e não como média comparável ao bloco anterior. O uso elevado da GPU indica que este cenário é predominantemente limitado pela GPU, especialmente com saída 4K e ray tracing.
+Ultra Performance foi aproximadamente 3,5% mais rápido. A redução da resolução interna teve efeito pequeno, e os dados disponíveis não permitem atribuir o limite a uma função específica. A árvore de processos ficou em cerca de 1.040–1.055% de CPU, o sistema em 94–95%, a RAM física chegou a 16,5–16,7 GB de 17,1 GB e o working set do jogo a aproximadamente 9,5–10 GiB. A VRAM observada pelo runtime chegou a 4,7–4,9 GB, sem pressão registrada.
 
 ### Benchmark methodology and limitations
 
