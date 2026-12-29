@@ -1,5 +1,7 @@
 # VIdra
 
+> **Release preparation:** The next release is not yet published. Launcher layout work and experimental runtime changes are under review on a separate development branch. Benchmark evidence does not establish a general FPS improvement.
+
 VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
 
 VIdra is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
@@ -13,7 +15,7 @@ Source releases and binary packages are published through the [VIdra releases pa
 
 ## Project status
 
-The project is usable for local testing and community review. The runtime and launcher compile successfully on the supported Windows toolchain, and the benchmark interface has automated coverage. Performance claims remain hardware-dependent. The current optimization work is experimental and must be validated on more than one machine before it becomes a default.
+The project is intended for local testing and community review. Previous revisions were built on Windows; this release preparation has not been rebuilt. Performance claims remain hardware-dependent. The current optimization work requires validation before release.
 
 The main goals are:
 
@@ -188,7 +190,7 @@ Each line says where the change comes from. **This fork** marks our own work. A 
 
 ### Launcher and overlay
 
-- The launcher keeps the upstream VODKA runtime update channel. Upstream packages do not contain the VIdra launcher branding. (this fork)
+- The launcher checks the configured VIdra GitHub releases endpoint. Upstream packages do not contain the VIdra launcher branding. (this fork)
 - The estimate of video memory learns from your last run, if that run used more than expected. It never goes down because of it. (this fork)
 - If your last run with the same settings ran short of memory, the launcher shows a tight fit. (this fork)
 - With **Ultrawide** on and **Resolution** on **Auto**, the estimate uses the size set in `uw-options.ini` and not the whole display. (this fork)

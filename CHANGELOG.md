@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — preparation
+
+Changes on this branch since `vidra-1.0.5` include expanded CPU, memory and streaming telemetry; opt-in runtime and benchmark experiments; benchmark run planning and comparison; documentation of benchmark limitations; and open-source contribution, security and project-lineage guidance. Performance improvements have not been established across comparable runs. Experimental switches are not recommendations for general use.
+
+Additional launcher and overlay visual work, descriptor diagnostics and cleanup are being reviewed on the development branch and are not part of this branch yet. No new release or version number has been published.
+
 ## 1.0.5 - VIdra 1.0.5
 ## 1.0.4 - Overlay visual refresh and safer denoiser patch validation.
 ## 1.0.3 - VIdra 1.0.3
