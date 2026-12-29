@@ -139,6 +139,11 @@ struct Bootstrap {
 }
 
 #[tauri::command]
+fn local_user_name() -> String {
+    std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+}
+
+#[tauri::command]
 async fn bootstrap(state: State<'_, Launcher>) -> Reply<Bootstrap> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || load_bootstrap(&state))
@@ -1073,6 +1078,7 @@ fn main() {
             window_state::event(window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            local_user_name,
             bootstrap,
             finish_close,
             platform::check_setup,

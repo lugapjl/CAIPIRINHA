@@ -1,8 +1,10 @@
+import { invoke } from '@tauri-apps/api/core'
 import { graphicsPresets, matchesPreset } from './graphics-presets'
 import { gameFileWarning, graphicsSummary, playHeading } from './pages/play'
 import { icons, pathsReady } from './controls'
 import { firstRunPlayHint, firstRunReady } from './pages/first-run'
-import { listSeparator, t } from './i18n'
+import { getLanguage, listSeparator, t } from './i18n'
+import { greetingFor } from './greetings'
 import { updateShaderDrawer } from './pages/play'
 import { playWhenDone, shadersReady } from './preparation'
 import { el, formatDuration, tx } from './render'
@@ -10,6 +12,18 @@ import { scene } from './scene'
 import { state } from './state'
 import { esc } from './ui'
 import { updateMenu } from './updates'
+
+let localUserName = ''
+const greetingChoice = Math.floor(Math.random() * 5)
+void invoke<string>('local_user_name').then(name => { localUserName = name.trim(); updateGreeting() }).catch(() => {})
+
+function updateGreeting(): void {
+  const greeting = el('home-greeting-title'), message = el('home-greeting-message')
+  if (!greeting || !message) return
+  const selection = greetingFor(getLanguage(), new Date().getHours(), greetingChoice)
+  greeting.textContent = localUserName ? `${selection.title}, ${localUserName}` : selection.title
+  message.textContent = selection.message
+}
 
 function actionbar(): string {
   return `<footer class="actionbar">
@@ -49,6 +63,7 @@ function home(): string {
   return `<div class="home" id="home">
     <div class="home-view" id="home-view">
       ${scene()}
+      <div class="home-greeting"><strong id="home-greeting-title"></strong><span id="home-greeting-message"></span></div>
       <button type="button" class="home-status" id="home-status" data-action="rail-status">
         <strong id="home-title"></strong>
         <span id="home-detail"></span>
@@ -77,6 +92,7 @@ function home(): string {
 
 /** Bring the large controls in line with the bar. */
 export function mirrorHome(): void {
+  updateGreeting()
   const main = el<HTMLButtonElement>('topbar-launch'), launch = el<HTMLButtonElement>('home-launch')
   const more = el<HTMLButtonElement>('launch-more'), homeMore = el<HTMLButtonElement>('home-more')
   const progress = el('shader-progress'), homeProgress = el('home-progress')

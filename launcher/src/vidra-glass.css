@@ -19,6 +19,10 @@
   pointer-events: none;
 }
 .home-view .scene::after { background: linear-gradient(transparent 20%, var(--night) 100%); }
+.home-view .scene { background-image: linear-gradient(90deg, var(--night), rgba(12, 13, 15, .38) 70%), url('./caipirinha.png'); background-repeat: no-repeat; background-size: cover, auto 105%; background-position: center, 77% 40%; }
+.home-greeting { position: absolute; z-index: 2; top: 16%; left: var(--gutter); width: min(40%, 440px); display: grid; gap: 10px; pointer-events: none; }
+.home-greeting strong { color: var(--fg); font-size: clamp(23px, 3vw, 42px); line-height: 1.15; overflow-wrap: anywhere; }
+.home-greeting span { color: var(--fg-muted); font-size: clamp(14px, 1.3vw, 18px); line-height: 1.45; }
 .home-shortcuts {
   display: flex;
   flex-wrap: wrap;

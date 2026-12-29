@@ -1,5 +1,7 @@
 # VIdra
 
+> **Next release is in preparation.** The refreshed launcher layout is awaiting visual review. Experimental runtime options and benchmark diagnostics are being evaluated; no general FPS improvement is claimed without comparable measurements. The `vidra-1.0.5` tag is the baseline used for this review.
+
 VIdra is an open-source continuation of the original VODKA project. It uses **VODKA Continued** as its runtime and game-integration base, then adds a new launcher identity, refreshed in-game overlays, reproducible benchmark tooling and experimental runtime improvements. VODKA Continued itself is built on the lower-level **LARP** runtime foundation. This README keeps that lineage explicit so each upstream project receives appropriate credit.
 
 VIdra is an independent community project. It is not an official release of VODKA, VODKA Continued, Rockstar Games or any other game publisher. The project does not include game files, proprietary assets or user data.
@@ -13,7 +15,7 @@ Source releases and binary packages are published through the [VIdra releases pa
 
 ## Project status
 
-The project is usable for local testing and community review. The runtime and launcher compile successfully on the supported Windows toolchain, and the benchmark interface has automated coverage. Performance claims remain hardware-dependent. The current optimization work is experimental and must be validated on more than one machine before it becomes a default.
+The project is intended for local testing and community review. Earlier revisions have been compiled on Windows; the current release candidate has not been rebuilt as part of this review. The benchmark interface has automated coverage, but the game and final package still require validation. Performance claims remain hardware-dependent.
 
 The main goals are:
 
@@ -108,7 +110,7 @@ Each line says where the change comes from. **This fork** marks our own work. A 
 
 ### The launcher
 
-- VIdra identity. The launcher uses a minimalist graphite and silver palette, a geometric **VI** mark, and the VIdra name in its window, header, startup screen, and update messages. (this fork)
+- VIdra identity. The launcher uses a graphite and silver palette, the **VI** mark, and a caipirinha illustration on its home screen. The layout remains subject to visual review. (this fork)
 - All pages are one long page. You scroll from **Play** through **Settings**, **Saves** and **Mods** to **System** without a stop, and the menu shows where you are. **Settings → Launcher → One long page** switches back to separate pages. (this fork)
 - The VIdra graphite theme is the default. The other launcher themes remain available. (this fork)
 - The VIdra wordmark and icon are used by the launcher. Existing executable names and runtime paths stay in place so installation and update behavior remain compatible. (this fork)
@@ -189,7 +191,7 @@ Each line says where the change comes from. **This fork** marks our own work. A 
 
 ### Launcher and overlay
 
-- The launcher keeps the upstream VODKA runtime update channel. Upstream packages do not contain the VIdra launcher branding. (this fork)
+- The launcher checks the configured VIdra GitHub releases endpoint. Upstream VODKA packages do not contain the VIdra launcher branding. (this fork)
 - The estimate of video memory learns from your last run, if that run used more than expected. It never goes down because of it. (this fork)
 - If your last run with the same settings ran short of memory, the launcher shows a tight fit. (this fork)
 - With **Ultrawide** on and **Resolution** on **Auto**, the estimate uses the size set in `uw-options.ini` and not the whole display. (this fork)

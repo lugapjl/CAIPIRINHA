@@ -733,10 +733,6 @@ fn settings_for_run(
         .map(str::to_owned).or_else(|| std::env::var("LARP_DESCRIPTOR_GROUP_READ").ok())
         .is_some_and(|v| v == "1");
     snapshot.insert("descriptor_group_read".into(), if group_read { "1" } else { "0" }.into());
-    let reuse_probe = env_value(play, "LARP_LOG_DESCRIPTOR_REUSE_PROBE")
-        .map(str::to_owned).or_else(|| std::env::var("LARP_LOG_DESCRIPTOR_REUSE_PROBE").ok())
-        .is_some_and(|v| v == "1");
-    snapshot.insert("descriptor_reuse_probe".into(), if reuse_probe { "1" } else { "0" }.into());
     snapshot.insert(
         "vsync".into(),
         if config.launch.vsync { "on" } else { "off" }.into(),

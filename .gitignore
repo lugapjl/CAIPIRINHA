@@ -77,3 +77,4 @@ Thumbs.db
 /benchmarks/
 /benchmark-output/
 /launcher/src-tauri/benchmarks/
+/.tmp-competitor-*/

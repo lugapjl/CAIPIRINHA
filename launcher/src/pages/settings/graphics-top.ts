@@ -7,6 +7,7 @@ import { esc } from '../../ui'
 import { renderFitHint } from '../../vram-fit'
 import { settingCopy } from './copy'
 import { presetControls } from './presets'
+import glassImage from '../../caipirinha.png'
 
 const customHint = 'Your own mix of the settings below.'
 
@@ -51,11 +52,14 @@ export function showPreset(id?: string): void {
     <dl class="costs">${facts.map(([key, text]) => `<div><dt>${tx(settingCopy[key].label)}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>`
 }
 
-// The logo, coarser or finer like the picture each preset gives.
-const letter = 'M622 644Q615 621 636 621H690Q708 621 715 640L766 780L825 655Q852 585 916 612Q929 619 922 632Q858 618 835 671Q882 637 907 666Q868 655 814 716Q865 681 893 696Q853 696 798 766Q830 734 875 732L818 841Q807 861 790 861H749Q721 861 708 831Z'
-
+// Reuse the home illustration at different resolutions and hatch density.
+const glass = new Image()
+glass.src = glassImage
 function drawArt(): void {
-  const path = new Path2D(letter)
+  if (!glass.complete || !glass.naturalWidth) {
+    glass.addEventListener('load', drawArt, { once: true })
+    return
+  }
   for (const canvas of document.querySelectorAll<HTMLCanvasElement>('.look canvas')) {
     const context = canvas.getContext('2d')
     const id = canvas.dataset.art!
@@ -68,24 +72,30 @@ function drawArt(): void {
     const look = canvas.closest<HTMLElement>('.look')!
     const color = getComputedStyle(look).color
     const alpha = look.getAttribute('aria-checked') === 'true' ? 0.24 : 0.15
-    draw.scale(grid / 330, grid / 330)
-    draw.translate(-604, -575)
-    draw.fillStyle = draw.strokeStyle = color
-    draw.fill(path)
+    draw.drawImage(glass, 0, 0, grid, grid)
+    // Turn the glass highlights into the mask. Its alpha alone includes the
+    // dark body of the glass, which otherwise becomes a solid silhouette.
+    const image = draw.getImageData(0, 0, grid, grid)
+    for (let i = 0; i < image.data.length; i += 4) {
+      const luminance = (image.data[i] * 0.2126 + image.data[i + 1] * 0.7152 + image.data[i + 2] * 0.0722) / 255
+      image.data[i + 3] = Math.round(image.data[i + 3] * luminance)
+    }
+    draw.putImageData(image, 0, 0)
+    draw.globalCompositeOperation = 'source-in'
+    draw.fillStyle = color
+    draw.fillRect(0, 0, grid, grid)
+    draw.globalCompositeOperation = 'source-over'
     if (id === 'quality') {
       draw.save()
-      draw.clip(path)
       draw.globalCompositeOperation = 'destination-out'
-      draw.lineWidth = 5
+      draw.lineWidth = Math.max(1, grid / 65)
       draw.beginPath()
-      for (let x = -40; x < 60; x++) {
-        draw.moveTo(560 + x * 15, 900)
-        draw.lineTo(640 + x * 15, 560)
+      for (let x = -grid; x < grid * 2; x += grid / 22) {
+        draw.moveTo(x, grid)
+        draw.lineTo(x + grid / 3, 0)
       }
       draw.stroke()
       draw.restore()
-      draw.lineWidth = 7
-      draw.stroke(path)
     }
     context.clearRect(0, 0, size, size)
     context.globalAlpha = alpha

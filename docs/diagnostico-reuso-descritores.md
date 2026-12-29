@@ -1,5 +1,7 @@
 # Diagnóstico de igualdade de descritores
 
+> Registro histórico. A instrumentação descrita abaixo foi removida do runtime durante a preparação do próximo release. Os dados de sessões anteriores continuam úteis para análise; o comando não ativa essa medição em builds posteriores à remoção.
+
 Essa medição não reutiliza descritores. Cada captura é lida pelo caminho normal antes da comparação. É uma investigação, não um teste de desempenho nem prova de que reutilizar conteúdo seria seguro.
 
 Compile runtime e launcher da mesma revisão. Feche completamente o launcher antes de iniciar uma nova sessão. Na pasta do launcher, abra o PowerShell e rode:

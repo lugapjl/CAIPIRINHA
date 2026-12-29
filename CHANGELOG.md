@@ -2,8 +2,15 @@
 
 ## Unreleased
 
-- Precompute fixed pipeline binding properties, adapted from VODKA Continued 1.1.2 and CoinTosser. Live resource and synchronization checks remain in place. Performance awaits playtesting.
-- Added an opt-in queue scheduler experiment and a benchmark comparison against the default scheduler. Reports include combined requests and per-frame queue, preparation and translation timings.
+- **Release preparation in progress.** The launcher layout still requires visual review; performance improvements are not claimed without comparable measurements.
+- Refreshed the launcher and in-game overlays with a dark, rectangular visual style. Added home shortcuts, graphics status links, a time-based greeting and a caipirinha illustration.
+- Precomputed fixed pipeline binding properties, adapted from VODKA Continued 1.1.2 and CoinTosser. Live resource and synchronization checks remain in place. Performance awaits validation.
+- Added runtime and benchmark diagnostics for command queues, translation, descriptor reads, streaming, system memory and GPU activity. Diagnostic counters and estimated queue occupancy do not establish a performance gain.
+- Removed the exploratory descriptor-equality probe from the runtime. Historical diagnostic runs remain marked in benchmark reports and are not comparable to normal runs.
+- Added optional scheduling, transient table, descriptor and streaming experiments. Their inclusion in the release is under review against benchmark evidence; they are not established performance improvements.
+- In a 3-vs-3 archive comparing early-tail plus grouped descriptor reads, median FPS was 25.71 vs 25.12 on Atlantic and 40.78 vs 41.42 on Abismo Key. Reports do not record prior warm-up; the mixed results do not establish an overall gain.
+- Improved benchmark result persistence and reporting, including retries for temporary Windows file-access failures. A separate locked-DLL cleanup error still needs investigation.
+- Added a separate test-package build option and safeguards around release output directories. Updated documentation on VODKA, VODKA Continued and LARP lineage.
 
 ## 1.0.5 - VIdra 1.0.5
 ## 1.0.4 - Overlay visual refresh and safer denoiser patch validation.

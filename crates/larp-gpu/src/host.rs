@@ -3315,7 +3315,6 @@ fn benchmark_sample(busy: f64, frames: u32) {
     );
     crate::queue::metrics::log_translation(qpc_ns);
     crate::descriptor::log_group_read_sample(qpc_ns);
-    crate::descriptor_reuse_probe::log_sample(qpc_ns);
     crate::list::log_operation_sample(qpc_ns);
     crate::draw::log_prepare_sample(qpc_ns);
 }
