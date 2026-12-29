@@ -1,5 +1,6 @@
 # Changelog
 
+## 1.0.7 - CAIPIRINHA 1.0.7
 ## Unreleased — CAIPIRINHA preparation
 
 - Updated the launcher, executable icons, desktop shortcuts and in-game overlays to the CAIPIRINHA identity. Internal executable names, save paths and update identifiers remain compatible.
