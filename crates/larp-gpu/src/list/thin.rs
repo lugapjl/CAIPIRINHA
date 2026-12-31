@@ -3746,6 +3746,16 @@ struct Prefix {
 }
 
 impl Prefix {
+    /// Only a sendable prefix can unblock on a cut. With an outstanding
+    /// placement, even a published cut cannot advance us. Treating that
+    /// slot as a gap would skip the wait on every trip around finish.
+    fn gap<'a>(&self, slots: &'a [Option<Arc<Recording>>], placed: &Placed) -> Option<&'a Arc<Recording>> {
+        if !placed.waits.is_empty() {
+            return None;
+        }
+        slots.get(self.next)?.as_ref().filter(|rec| !placed.on || !rec.done())
+    }
+
     fn advance(
         &mut self,
         slots: &[Option<Arc<Recording>>],
@@ -3952,10 +3962,27 @@ fn settled(rec: &Recording, placer: u64) -> bool {
     rec.placer.load(Acquire) != placer && rec.done() && rec.group_done()
 }
 
-/// [`settled`] with `rec`'s lock held, so that a submission that lets go
-/// of it meanwhile tells the caller ([`Recording::release_placement`]).
-fn settled_unlocked(rec: &Recording, inner: &Inner, placer: u64) -> bool {
-    rec.placer.load(Acquire) != placer && rec.done() && inner.group_last.upgrade().is_none_or(|last| last.done())
+/// Park on the recording that can actually notify us. Once a placer
+/// released an unfinished group, completion of the tail signals only its
+/// own condition variable. Recheck under that mutex without nesting locks.
+/// The caller always rechecks the entire placement after waking.
+fn wait_dependency(
+    rec: &Recording,
+    placer: u64,
+    wait: impl FnOnce(&Recording, std::sync::MutexGuard<'_, Inner>),
+) {
+    let inner = held(&rec.inner);
+    if rec.placer.load(Acquire) == placer || !rec.done() {
+        return wait(rec, inner);
+    }
+    let last = inner.group_last.upgrade();
+    drop(inner);
+    if let Some(last) = last {
+        let inner = held(&last.inner);
+        if !last.done() {
+            wait(&last, inner);
+        }
+    }
 }
 
 impl Placed {
@@ -4319,6 +4346,8 @@ impl Batch {
         let mut prefix = Prefix::default();
         let mut send_us = 0;
         let threshold = trace_us();
+        let benchmark = crate::host::benchmark_enabled();
+        let time_waits = benchmark || threshold != 0;
         let by_size = largest_first();
         let demand_boost = priority_mode() == PriorityMode::Demand;
         let mut inline_us = 0u64;
@@ -4341,7 +4370,7 @@ impl Batch {
                 }
             }
             let mut run_inline = |rec: Arc<Recording>| {
-                let start = (threshold != 0).then(std::time::Instant::now);
+                let start = time_waits.then(std::time::Instant::now);
                 rec.run_guarded();
                 if let Some(start) = start {
                     inline_us += start.elapsed().as_micros() as u64;
@@ -4439,17 +4468,16 @@ impl Batch {
                     // that one lets go, and looked at again before long.
                     if let Some((rec, placer)) = placed.waits.first().and_then(|&(slot, placer)| Some((slots[slot].as_ref()?, placer)))
                     {
-                        let inner = held(&rec.inner);
-                        if !settled_unlocked(rec, &inner, placer) {
-                            let start = (threshold != 0).then(std::time::Instant::now);
-                            rec.wait_for_change(inner, true, std::time::Duration::from_millis(2));
+                        wait_dependency(rec, placer, |target, inner| {
+                            let start = time_waits.then(std::time::Instant::now);
+                            target.wait_for_change(inner, true, std::time::Duration::from_millis(2));
                             if let Some(start) = start {
                                 let elapsed = start.elapsed().as_micros() as u64;
                                 dependency_sleep_us += elapsed;
                                 sleep_us += elapsed;
                                 waits += 1;
                             }
-                        }
+                        });
                     }
                     continue;
                 }
@@ -4460,10 +4488,7 @@ impl Batch {
                 }
                 // While a prefix can still be sent, donate to the first gap
                 // in guest order. Promotion order is only for scheduling.
-                let gap = send.as_ref().and_then(|_| slots.get(prefix.next)).and_then(Option::as_ref);
-                // (A slot translated but not named yet waits for the rest of
-                // its list, or for another submission: not for itself.)
-                let gap = gap.filter(|rec| !placed.on || !rec.done());
+                let gap = send.as_ref().and_then(|_| prefix.gap(slots, placed));
                 let target = gap.unwrap_or(&pending[0]);
                 // A list in its last chunk: its end may be nearer than a wake.
                 let most = spin_us();
@@ -4479,7 +4504,7 @@ impl Batch {
                 let inner = held(&target.inner);
                 if !target.done() && !(gap.is_some() && target.cut.load(Acquire)) {
                     let candidate = tail_boost().map(|tail| (tail, target.owner.load(Acquire)));
-                    let start = (threshold != 0).then(std::time::Instant::now);
+                    let start = time_waits.then(std::time::Instant::now);
                     let notified = target.wait_for_change(inner, true, std::time::Duration::from_millis(5));
                     if let Some(start) = start {
                         sleep_us += start.elapsed().as_micros() as u64;
@@ -4521,6 +4546,11 @@ impl Batch {
         // submits does once the queue has taken these lists: [`Placing`].)
         let total_us = (thin_t0.elapsed().as_micros() as u64).saturating_sub(send_us);
         crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
+        if benchmark {
+            crate::host::note_hitch_us(crate::host::HITCH_TRANSLATE_INLINE, inline_us);
+            crate::host::note_hitch_us(crate::host::HITCH_TRANSLATE_SLEEP, sleep_us);
+            crate::host::note_hitch_us(crate::host::HITCH_DEPENDENCY_SLEEP, dependency_sleep_us);
+        }
         if threshold != 0 {
             crate::host::trace_translation(inline_us, sleep_us, adaptive_claims);
         }
@@ -10740,6 +10770,48 @@ mod carrier_tests {
         assert!(repeat.waits.is_empty());
         // Each naming names the list both are in, as a repeat does.
         assert_eq!(named(&second, &repeat), [recs[0].back(), recs[0].back()]);
+    }
+
+    #[test]
+    fn a_cut_cannot_skip_parking_while_another_placement_blocks_the_prefix() {
+        let first = held_recording(1);
+        let slots = slots_of(&[first.clone(), held_recording(1)]);
+        let prefix = Prefix::default();
+        let mut placed = Placed { on: true, waits: vec![(1, 42)], ..Placed::apart() };
+        first.publish_cut();
+        assert!(prefix.gap(&slots, &placed).is_none());
+        placed.waits.clear();
+        assert!(Arc::ptr_eq(prefix.gap(&slots, &placed).unwrap(), &first));
+        first.done.store(true, Release);
+        assert!(prefix.gap(&slots, &placed).is_none());
+    }
+
+    #[test]
+    fn dependency_wait_follows_the_actual_notifier_after_release() {
+        let head = held_recording(1);
+        let tail = held_recording(1);
+        head.placer.store(42, Release);
+        head.done.store(true, Release);
+        held(&head.inner).group_last = Arc::downgrade(&tail);
+        let check = |placer, expected: &Arc<Recording>| {
+            let mut waited = false;
+            wait_dependency(&head, placer, |target, _guard| {
+                assert!(std::ptr::eq(target, expected.as_ref()));
+                assert!(target.inner.try_lock().is_err());
+                if std::ptr::eq(target, tail.as_ref()) {
+                    assert!(head.inner.try_lock().is_ok());
+                }
+                waited = true;
+            });
+            assert!(waited);
+        };
+        check(42, &head);
+        head.release_placement(42);
+        check(42, &tail);
+        check(NOBODY, &tail);
+        tail.done.store(true, Release);
+        wait_dependency(&head, NOBODY, |_, _| panic!("tail already finished"));
+        assert!(settled(&head, NOBODY));
     }
 
     /// A second submission's wait, whole: with everything translated it

@@ -54,6 +54,12 @@ use crate::host::{HostList, host};
 
 /// `LARP_OBJECT_DIRECT=1` (opt-in, default off): buffer objects written in place.
 mod objdirect;
+mod copy_race;
+
+/// Cumulative same-tag misses, immediate recheck hits, and discarded non-fed copies.
+pub(crate) fn copy_race_counts() -> [u64; 3] {
+    copy_race::counts()
+}
 
 /// `LARP_OBJECT_DIRECT`'s line with the frame line, when in use, and the
 /// lines of the closes' uploads ([`owned_upload`]).
@@ -6846,11 +6852,12 @@ fn lookup(address: u64, len: u64, end: u64) -> Result<Option<Arc<Shadow>>, Uploa
     // carried to the next try. Declared before the table's guards: what is
     // left of it is dropped after they are let go.
     let mut upload: Option<crate::staging::Made> = None;
+    let mut rechecking = false;
     'ask: loop {
         // Most asks find the buffer's copy made and its class as it was:
         // under the read lock, which all recording threads share. Else what
         // to make is decided there.
-        let (key, seen, plan) = {
+        let (key, seen, plan, _ticket) = {
             let map = buffers();
             let Some((key, entry, from)) = holding_entry(&map, address, end) else {
                 return Ok(missed(map, address, end, len));
@@ -6873,11 +6880,19 @@ fn lookup(address: u64, len: u64, end: u64) -> Result<Option<Arc<Shadow>>, Uploa
                 }
                 match &entry.object {
                     // A buffer object in its class: its copy as made.
-                    Some(object) if object.in_class() => return Ok(Some(shadow.clone())),
+                    Some(object) if object.in_class() => {
+                        if rechecking {
+                            copy_race::hit();
+                        }
+                        return Ok(Some(shadow.clone()));
+                    }
                     // One that left its class: once its uploaded copy is
                     // replaced (below), the mirrored copy.
                     Some(_) if shadow.uploaded.is_some() => {}
                     _ => {
+                        if rechecking {
+                            copy_race::hit();
+                        }
                         note_small(shadow);
                         return Ok(Some(shadow.clone()));
                     }
@@ -6906,7 +6921,25 @@ fn lookup(address: u64, len: u64, end: u64) -> Result<Option<Arc<Shadow>>, Uploa
                 }
                 _ => Plan::Mirrored,
             };
-            (key, Seen::of(entry), plan)
+            // Register only on a miss, before releasing the table. No
+            // duplicate suppression can bypass Seen::holds or first_sends.
+            // Fed heaps already serialize construction in fed_for.
+            let seen = Seen::of(entry);
+            let ticket = if rechecking || matches!(plan, Plan::Fed(..)) {
+                None
+            } else {
+                match copy_race::claim(key, &seen) {
+                    Ok(ticket) => ticket,
+                    Err(race) => {
+                        drop(map);
+                        race.backoff();
+                        rechecking = true;
+                        continue 'ask;
+                    }
+                }
+            };
+            rechecking = false;
+            (key, seen, plan, ticket)
         };
         let bytes = seen.end - key.0;
         // Made with no lock held.
@@ -7029,6 +7062,9 @@ fn lookup(address: u64, len: u64, end: u64) -> Result<Option<Arc<Shadow>>, Uploa
 /// table held (counted, diagnostics builds). The fed heap's copy is not
 /// lost: the feed holds it.
 fn lost(copy: Arc<Shadow>) {
+    if !copy.fed {
+        copy_race::lost();
+    }
     #[cfg(feature = "diagnostics")]
     if !copy.fed {
         LOST.fetch_add(1, Ordering::Relaxed);

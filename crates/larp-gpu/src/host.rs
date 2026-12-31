@@ -242,6 +242,9 @@ pub(crate) struct Host {
     /// for last ([`Host::order`]); held while a wait is put on a queue, so
     /// that what any thread sends after it is behind it.
     waited: Mutex<[u64; 2]>,
+    /// Published only after Wait succeeds. Stale reads merely schedule
+    /// more dependency checks. Index by the queue that issued the wait.
+    covered: [AtomicU64; 2],
     /// Per host queue, the other queue's fence value the title's waits put
     /// its work behind, the highest so far ([`Host::title_ordered`]).
     ordered: [std::sync::atomic::AtomicU64; 2],
@@ -3276,12 +3279,16 @@ pub fn on_stream_sample(report: fn(u64)) {
     let _ = STREAM_SAMPLE.set(report);
 }
 
+pub(crate) fn benchmark_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| larp_core::switch::on("LARP_LOG_BENCHMARK"))
+}
+
 // Report from the game process. DXGI's CurrentUsage in the launcher covers
 // the launcher alone. Reuse the last device reading, never query it here.
 #[cfg(windows)]
 fn benchmark_sample(busy: f64, frames: u32) {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    if !*ENABLED.get_or_init(|| larp_core::switch::on("LARP_LOG_BENCHMARK")) {
+    if !benchmark_enabled() {
         return;
     }
     let Some(qpc_ns) = hitch_history::qpc_ns() else { return };
@@ -3291,8 +3298,9 @@ fn benchmark_sample(busy: f64, frames: u32) {
     }
     let [budget, used, shared] = CARD_MEMORY.each_ref().map(|v| v.load(Ordering::Relaxed));
     let pool = crate::mips::read_pool_stats();
+    let [copy_races, copy_recheck_hits, copy_discards] = crate::shadow::copy_race_counts();
     tracing::info!(
-        qpc_ns, frames, queue_busy_pct = busy.is_finite().then_some(busy),
+        qpc_ns, frames, copy_races, copy_recheck_hits, copy_discards, queue_busy_pct = busy.is_finite().then_some(busy),
         adaptive_claims = ADAPTIVE_CLAIMS.load(Ordering::Relaxed),
         long_list_picks = LONG_LIST_PICKS.load(Ordering::Relaxed),
         table_slots_skipped = crate::draw::table_slots_skipped(),
@@ -3581,7 +3589,12 @@ pub(crate) const HITCH_ADAPTIVE_WAIT: usize = 11;
 pub(crate) const HITCH_FG_LOCK: usize = 12;
 pub(crate) const HITCH_FG_SUBMIT: usize = 13;
 pub(crate) const HITCH_FG_PRESENT: usize = 14;
-const HITCH_SLOTS: usize = HITCH_FG_PRESENT + 1;
+// Subsets of HITCH_THIN_WAIT, collected with regular benchmark logging.
+// Sleep includes the condition-variable wake and mutex reacquisition.
+pub(crate) const HITCH_TRANSLATE_INLINE: usize = 15;
+pub(crate) const HITCH_TRANSLATE_SLEEP: usize = 16;
+pub(crate) const HITCH_DEPENDENCY_SLEEP: usize = 17;
+const HITCH_SLOTS: usize = HITCH_DEPENDENCY_SLEEP + 1;
 static HITCH_US: [AtomicU64; HITCH_SLOTS] = [const { AtomicU64::new(0) }; HITCH_SLOTS];
 static HITCH_DRAWN_PREV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static HITCH_CARD_COPIES_PREV: AtomicU64 = AtomicU64::new(0);
@@ -4741,6 +4754,7 @@ fn create(
             submitted: Mutex::new([0; 2]),
             signalled: [const { std::sync::atomic::AtomicU64::new(0) }; 2],
             waited: Mutex::new([0; 2]),
+            covered: [const { AtomicU64::new(0) }; 2],
             ordered: [const { std::sync::atomic::AtomicU64::new(0) }; 2],
             sends_made: std::sync::atomic::AtomicBool::new(false),
             sends_at: std::sync::atomic::AtomicU64::new(0),
@@ -10734,6 +10748,26 @@ impl Flight {
     }
 }
 
+// Diagnostics counts even pairs already ordered by a runtime wait.
+// Keep the original title floor for the separate bracketed() rule.
+fn flight_floor(title: u64, waited: u64) -> u64 {
+    if cfg!(feature = "diagnostics") { title } else { title.max(waited) }
+}
+
+fn compute_probe_floor(title: u64, sends: u64, setup: bool) -> Option<u64> {
+    if cfg!(feature = "diagnostics") {
+        Some(title)
+    } else if setup {
+        None
+    } else {
+        Some(title.max(sends))
+    }
+}
+
+fn latest_send_fence(mut newest_first: impl Iterator<Item = u64>, floor: u64) -> Option<u64> {
+    newest_first.find(|&fence| fence > floor)
+}
+
 fn card_flights(flights: &[(u64, Option<&Touch>)], waited: u64) -> Option<(u64, Option<FastSet<usize>>)> {
     let latest = flights.iter().rev().find(|f| f.0 > waited)?.0;
     let mut named = FastSet::default();
@@ -11018,30 +11052,43 @@ struct Shared {
 /// what both do there is the title's commands, ordered by its fences as on
 /// the console. They are counted.
 fn meet(a: &Touch, b: &Touch) -> Shared {
+    meet_impl::<{ cfg!(any(feature = "diagnostics", test)) }>(a, b)
+}
+
+// Untold and bracketed checks still run separately. Only diagnostics
+// needs the full classification after a dependency has been established.
+fn meet_impl<const COUNTS: bool>(a: &Touch, b: &Touch) -> Shared {
+    let (a, b) = if a.textures.len() <= b.textures.len() { (a, b) } else { (b, a) };
     let mut s = Shared::default();
     for (k, u) in &a.textures {
         let Some(v) = b.textures.get(k) else { continue };
         if u.write || v.write {
             s.order = true;
+            if !COUNTS { return s; }
             s.textures = true;
+            break;
         } else if u.bracket || v.bracket {
             s.order = true;
+            if !COUNTS { return s; }
         }
     }
     'writes: for (x, y) in [(a, b), (b, a)] {
         for (k, w) in &x.writes {
             if y.reads.get(k).is_some_and(|r| ranges_meet(r, w)) || y.writes.get(k).is_some_and(|r| ranges_meet(r, w)) {
                 s.order = true;
+                if !COUNTS { return s; }
                 s.ranges = true;
                 // The other writes and fills can only set these same two flags.
                 break 'writes;
             }
             if y.steps.get(k).is_some_and(|r| ranges_meet(r, w)) || y.card.contains(k) || y.fills.contains(k) {
                 s.order = true;
+                if !COUNTS { return s; }
             }
         }
         if x.fills.iter().any(|k| y.card.contains(k)) {
             s.order = true;
+            if !COUNTS { return s; }
         }
     }
     if !a.card.is_empty() && !b.card.is_empty() {
@@ -11053,7 +11100,9 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
     if (a.rt_write && (b.rt_read || b.rt_write)) || (b.rt_write && a.rt_read) {
         s.order = true;
     }
-    s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    if COUNTS {
+        s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    }
     s
 }
 
@@ -11142,6 +11191,31 @@ fn across(
         }
     }
     (shared, (latest > 0).then_some((latest, found)))
+}
+
+// Both hazards refer to the same compute fence, with no intervening graphics
+// commands. The higher fence value covers both. Shared wins ties as before.
+fn graphics_dependency(shared: u64, untold: Option<(u64, [u32; 2])>) -> (u64, usize) {
+    match untold {
+        Some((latest, _)) if latest > shared => (latest, crate::queues::WHY_UNTOLD),
+        _ => (shared, crate::queues::WHY_SHARED),
+    }
+}
+
+#[test]
+fn graphics_dependency_covers_both_hazards_and_preserves_wait_attribution() {
+    use crate::queues::{WHY_SHARED, WHY_UNTOLD};
+    for shared in 0..=5 {
+        for latest in 0..=5 {
+            let (target, why) = graphics_dependency(shared, (latest > 0).then_some((latest, [1, 0])));
+            for prior in 0..=6 {
+                let old = prior.max(shared).max(latest);
+                assert_eq!(prior.max(target), old);
+                assert_eq!(target > prior && why == WHY_UNTOLD, latest > prior.max(shared));
+            }
+            assert_eq!(why, if latest > shared { WHY_UNTOLD } else { WHY_SHARED });
+        }
+    }
 }
 
 /// Whether two sorted, joined range lists of one host copy overlap.
@@ -15549,7 +15623,7 @@ impl Host {
         // ([`Host::graphics_send`]): the newest, and the host copies they
         // name (`None`: one of them is not known). Taken before the order of
         // the queue is held, which the line's lock must not be taken under.
-        let air = self.flights(crate::queues::COMPUTE, 0, card_flights).flatten();
+        let air = self.flights::<true, _>(crate::queues::COMPUTE, 0, card_flights).flatten();
         // Reserve under the submission lock. Standalone sends publish
         // under this guard, deferred sends under the guard in send_groups.
         let mut order = late().then(|| QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner()));
@@ -16712,6 +16786,7 @@ impl Host {
             fail_hr(e.code(), format_args!("a host queue could not be told to wait for the other ({e})"));
         }
         waited[queue] = value;
+        self.covered[queue].store(value, Ordering::Release);
         crate::queues::waited(queue, why);
         crate::cardzones::behind(queue, crate::cardzones::WAIT_OTHER);
         // For the card's clock: the queue stands at this wait once what
@@ -16822,6 +16897,7 @@ impl Host {
     /// Whether host queue `of` still has work signalled above `floor` that
     /// the card has not completed, checked without taking the `waited` or line locks.
     fn has_flights(&self, of: usize, floor: u64) -> bool {
+        let floor = flight_floor(floor, self.covered[crate::queues::other(of)].load(Ordering::Acquire));
         let latest = self.signalled[of].load(Ordering::Acquire);
         if latest <= floor {
             return false;
@@ -16836,9 +16912,15 @@ impl Host {
     /// touches (`None`: not known), given to `f` under the line's lock,
     /// with the value of `of`'s fence the other queue was told to wait for
     /// so far ([`Host::order`]). `None` if there are none.
-    fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> Option<R> {
+    /// SEND_ONLY callers always order behind the newest outstanding
+    /// compute work. They inspect resource names only to classify stats.
+    fn flights<const SEND_ONLY: bool, R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> Option<R> {
         let latest = self.signalled[of].load(Ordering::Acquire);
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
+        let floor = flight_floor(floor, waited);
+        if latest <= floor {
+            return None;
+        }
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
         let floor = floor.max(done);
@@ -16846,6 +16928,15 @@ impl Host {
             return None;
         }
         let line = line();
+        if SEND_ONLY && !cfg!(feature = "diagnostics") {
+            let newest = latest_send_fence(line.line.iter().rev().filter_map(|item| match item {
+                Late::Run(flight) if flight.queue == of => Some(flight.fence),
+                _ => None,
+            }), floor)?;
+            // Unknown names are conservative for both card_flights and
+            // graphics_send. No deferred Touch or temporary Vec is needed.
+            return Some(f(&[(newest, None)], waited));
+        }
         let flights: Vec<(u64, Option<&Touch>)> = line
             .line
             .iter()
@@ -16878,7 +16969,7 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
-        let decided = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
+        let decided = self.flights::<true, _>(crate::queues::COMPUTE, 0, |flights, waited| {
             let live = |fence| fence > waited;
             let latest = flights.iter().rev().find(|f| live(f.0))?.0;
             Some((latest, flights.iter().any(|(fence, t)| live(*fence) && t.is_none_or(&touches))))
@@ -16999,14 +17090,14 @@ impl Host {
     fn graphics_lists(&self, g: &Touch, floor: u64) {
         use crate::queues::{COMPUTE, GRAPHICS};
         let Some((shared, untold)) =
-            self.flights(COMPUTE, floor, |flights, waited| across(GRAPHICS, g, flights, waited, floor))
+            self.flights::<false, _>(COMPUTE, floor, |flights, waited| across(GRAPHICS, g, flights, waited, floor))
         else {
             return;
         };
-        self.order(GRAPHICS, shared, crate::queues::WHY_SHARED);
-        if let Some((latest, found)) = untold {
-            let waited = self.order(GRAPHICS, latest, crate::queues::WHY_UNTOLD);
-            crate::queues::untold_textures(GRAPHICS, found, waited);
+        let (target, why) = graphics_dependency(shared, untold);
+        let waited = self.order(GRAPHICS, target, why);
+        if let Some((_, found)) = untold {
+            crate::queues::untold_textures(GRAPHICS, found, waited && why == crate::queues::WHY_UNTOLD);
         }
     }
 
@@ -17043,7 +17134,7 @@ impl Host {
         }
         raise(self.sends_at.load(Ordering::Acquire), crate::queues::WHY_SEND);
         let mut found = [0; 2];
-        if let Some((shared, untold)) = self.flights(GRAPHICS, floor, |flights, waited| across(COMPUTE, c, flights, waited, floor)) {
+        if let Some((shared, untold)) = self.flights::<false, _>(GRAPHICS, floor, |flights, waited| across(COMPUTE, c, flights, waited, floor)) {
             raise(shared, crate::queues::WHY_SHARED);
             if let Some((latest, textures)) = untold {
                 raise(latest, crate::queues::WHY_UNTOLD);
@@ -17057,8 +17148,15 @@ impl Host {
         }
     }
 
-    /// Fast path for [`Host::compute_lists`] when [`Host::has_flights`] saw
-    /// no graphics flights above `floor`, avoiding building a [`Touch`].
+    /// Compute already waits for title/setup and all helper sends. Under
+    /// the submission lock no new graphics signal can overtake this test.
+    /// Diagnostics still inventories pairs beyond the original title floor.
+    fn compute_needs_touch(&self, floor: u64, setup: bool) -> bool {
+        compute_probe_floor(floor, self.sends_at.load(Ordering::Acquire), setup)
+            .is_some_and(|probe| self.has_flights(crate::queues::GRAPHICS, probe))
+    }
+
+    /// Fast path when no additional resource conflict can raise the wait.
     fn compute_lists_no_flights(&self, title: u64, setup: bool) {
         use crate::queues::{COMPUTE, GRAPHICS};
         let mut need = (title, crate::queues::WHY_TITLE);
@@ -17967,7 +18065,7 @@ impl Host {
                         built: std::sync::OnceLock::new(),
                     })
                 }
-            } else if self.has_flights(crate::queues::GRAPHICS, floor) {
+            } else if self.compute_needs_touch(floor, setup) {
                 let t = Box::new(Touch::of(runs, card.as_ref(), &noted, from));
                 self.compute_lists(&t, after[crate::queues::GRAPHICS], floor, setup);
                 Some(FlightTouch::Ready(t))
@@ -22617,6 +22715,9 @@ impl Meter {
                     prep_ms = format_args!("{:.1}", h_us[HITCH_PREP] as f64 / 1e3),
                     pre_prep_ms = format_args!("{:.1}", h_us[HITCH_PRE_PREP] as f64 / 1e3),
                     gpu_wait_ms = format_args!("{:.1}", h_us[HITCH_GPU_WAIT] as f64 / 1e3),
+                    translate_inline_us = benchmark_enabled().then_some(h_us[HITCH_TRANSLATE_INLINE]),
+                    translate_sleep_us = benchmark_enabled().then_some(h_us[HITCH_TRANSLATE_SLEEP]),
+                    dependency_sleep_us = benchmark_enabled().then_some(h_us[HITCH_DEPENDENCY_SLEEP]),
                     thin_wait_ms = format_args!("{:.1}", h_us[HITCH_THIN_WAIT] as f64 / 1e3),
                     reflex_ms = format_args!("{:.1}", h_us[HITCH_REFLEX] as f64 / 1e3),
                     frame_wait_ms = format_args!("{:.1}", h_us[HITCH_FRAME_WAIT] as f64 / 1e3),
@@ -26905,6 +27006,73 @@ mod lazy_touch_and_submit_tests {
             for b in &sets {
                 let expected = b.iter().any(|&(from, to)| touches(a, from, to));
                 assert_eq!(ranges_meet(a, b), expected, "{a:?} vs {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn queue_hazards_send_fence_matches_full_walk_with_unknown_resources() {
+        let t = Touch::default();
+        for mask in 0..32 {
+            let flights: Vec<_> = (1..=5u64).map(|i| (i, (mask & (1 << (i-1)) != 0).then_some(&t))).collect();
+            for title in 0..=6 {
+                for waited in 0..=6 {
+                    for done in 0..=6 {
+                        let floor = flight_floor(title, waited).max(done);
+                        let live: Vec<_> = flights.iter().copied().filter(|(v, _)| *v > title.max(done)).collect();
+                        let expected = card_flights(&live, waited).map(|p| p.0);
+                        let actual = latest_send_fence(flights.iter().rev().map(|p| p.0), floor.max(waited));
+                        assert_eq!(actual, expected);
+                        assert_eq!(floor, if cfg!(feature = "diagnostics") { title.max(done) } else { title.max(done).max(waited) });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn queue_hazards_deferred_compute_preserves_the_wait_target() {
+        for latest in 0u64..=6 {
+            for title in 0..=latest {
+                for sends in 0..=latest {
+                    for waited in 0..=latest {
+                        for setup in [false, true] {
+                            let required = if setup { latest } else { title.max(sends) };
+                            for conflict in 0..=latest {
+                                let probe = compute_probe_floor(title, sends, setup);
+                                let inspect = probe.is_some_and(|v| conflict > flight_floor(v, waited));
+                                let actual = if inspect { required.max(conflict) } else { required };
+                                assert_eq!(actual.max(waited), required.max(waited).max(conflict));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn queue_hazards_fast_order_matches_full_classification() {
+        let make = |mask: usize| {
+            let mut t = Touch::default();
+            t.textures.insert(1, TexUse { write: mask & 1 != 0, bracket: mask & 2 != 0 });
+            if mask & 4 != 0 {
+                t.textures.insert(2, TexUse { write: true, bracket: true });
+                t.writes.insert(3, TouchRanges::One((0, 8)));
+            }
+            if mask & 8 != 0 { t.reads.insert(3, TouchRanges::One((7, 10))); }
+            if mask & 16 != 0 { t.steps.insert(3, TouchRanges::One((2, 4))); }
+            if mask & 32 != 0 { t.card.insert(3); }
+            if mask & 64 != 0 { t.fills.insert(3); }
+            t.rt_read = mask & 128 != 0;
+            t.rt_write = mask & 256 != 0;
+            t.held.insert(3);
+            t
+        };
+        let cases: Vec<_> = (0..512).map(make).collect();
+        for a in &cases {
+            for b in &cases {
+                assert_eq!(meet_impl::<false>(a, b).order, meet_impl::<true>(a, b).order);
             }
         }
     }
